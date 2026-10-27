@@ -1241,6 +1241,63 @@ input.set-input:focus { border-color: var(--accent); }
   overflow-wrap: anywhere;
 }
 
+.plan-agenda-wrap { display: grid; gap: 7px; min-width: 0; }
+.plan-agenda {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.plan-agenda-day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 9px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  font-size: 0.85rem;
+  min-width: 0;
+}
+.plan-agenda-date {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-transform: capitalize;
+  overflow-wrap: anywhere;
+}
+.plan-agenda-items { display: grid; gap: 5px; min-width: 0; }
+.plan-agenda-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.plan-agenda-routine {
+  color: var(--muted);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plan-agenda-time {
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.plan-agenda-recovery {
+  color: var(--muted-2);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 480px) {
+  .plan-agenda-day {
+    grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
 /* selects do plano: mesmo alvo de toque dos inputs */
 .field select {
   width: 100%;

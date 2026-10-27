@@ -76,8 +76,9 @@ Endereço: **https://SEU-DOMINIO/treino/**
 - **Configurar**: escolha qual rotina é a **base** (terça) e qual é a **opcional**
   (sábado), e ajuste o horário de início e fim. A opcional tem alvo flexível de
   ~50% — na prática, a cada duas semanas; é uma meta, não uma obrigação.
-- **Próximas datas**: a tela mostra a próxima terça e o próximo sábado previstos,
-  com a rotina e o horário de cada um, além das datas seguintes.
+- **Próximas datas**: a agenda dos **próximos 7 dias** mostra cada dia, com a
+  rotina e o horário nos dias agendados e **Recuperação / sem treino** nos demais.
+  Abaixo dela, a lista das próximas 4 semanas mostra o planejamento mais longo.
 - **Começar antes ou depois**: se você treinar em outro dia ou horário, conclua
   normalmente. A próxima data base passa a contar 7 dias depois do dia em que
   você realmente treinou; a opcional, 14 dias. Não existe "sequência perdida"

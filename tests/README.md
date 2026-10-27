@@ -139,6 +139,7 @@ uma aba relacionada sem limpar o armazenamento compartilhado.
 | `C32` | plano adaptativo: defaults terça/sábado 20:15–21:45 no primeiro uso, plano persistido por dono (sem vazar para outro usuário), próximas datas, check-ins de pré-sono/energia e esforço/humor em uma única conclusão idempotente ao reabrir, cardio que não progride com treino intenso e sono ruim, limpar bem-estar preservando a conclusão, e painel após reload |
 | `C33` | conclusão adiantada consome a data planejada e a próxima base conta da data real + 7; dashboard e folha de configuração abrem offline após reload, com salvamento local refletido no painel |
 | `C34` | painel do plano a 360 px (dashboard e folha sem overflow) e renderização em inglês e espanhol, incluindo a sessão opcional de cardio |
+| `C35` | agenda "Próximos 7 dias" acima da lista de 4 semanas: sete dias locais consecutivos, base de 27/10 e opcional de sábado com rotina e horário, dias livres como "Recuperação / sem treino", traduções pt-BR/en/es, semântica de lista e ausência de overflow a 360 px |
 
 ## WebKit e iPhone
 

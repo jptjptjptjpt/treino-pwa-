@@ -772,6 +772,15 @@ async function scenarioPlan(browser, auth) {
       upcoming: Array.from(document.querySelectorAll('.plan-upcoming li')).map((row) => ({
         date: (row.querySelector('.plan-upcoming-date') || {}).textContent || '',
         kind: (row.querySelector('.plan-kind') || {}).className || ''
+      })),
+      agenda: Array.from(document.querySelectorAll('.plan-agenda-day')).map((row) => ({
+        date: row.getAttribute('data-date'),
+        recovery: !!row.querySelector('.plan-agenda-recovery'),
+        items: Array.from(row.querySelectorAll('.plan-agenda-item')).map((item) => ({
+          kind: (item.querySelector('.plan-kind') || {}).className || '',
+          routine: (item.querySelector('.plan-agenda-routine') || {}).textContent || '',
+          time: (item.querySelector('.plan-agenda-time') || {}).textContent || ''
+        }))
       }))
     };
   });
@@ -890,6 +899,22 @@ async function scenarioPlan(browser, auth) {
       !!reloadedPlan && reloadedPlan.configured === true &&
         String(reloadedPlan.config.baseRoutineId) === '1',
       reloadedPlan && reloadedPlan.config);
+
+    const agendaRows = reloaded.agenda || [];
+    const agendaSat = agendaRows.filter((row) => row.date === '2026-10-24')[0];
+    const agendaSun = agendaRows.filter((row) => row.date === '2026-10-25')[0];
+    const agendaTue = agendaRows.filter((row) => row.date === '2026-10-27')[0];
+    check('Agenda WebKit cobre 7 dias com opcional de sábado, recuperação e base de terça',
+      agendaRows.length === 7 &&
+        !!agendaSat && agendaSat.items.length === 1 &&
+        agendaSat.items[0].kind.indexOf('plan-kind-optional') >= 0 &&
+        agendaSat.items[0].routine.indexOf('Rotina B') >= 0 &&
+        agendaSat.items[0].time.indexOf('19:30') >= 0 &&
+        !!agendaSun && agendaSun.recovery === true && agendaSun.items.length === 0 &&
+        !!agendaTue && agendaTue.items.length === 1 &&
+        agendaTue.items[0].kind.indexOf('plan-kind-base') >= 0 &&
+        agendaTue.items[0].routine.indexOf('Rotina A') >= 0,
+      { rows: agendaRows.length, sabado: agendaSat, domingo: agendaSun, terca: agendaTue });
 
     await page.selectOption('#plan-pre-sleep', 'good');
     await page.selectOption('#plan-pre-energy', 'okay');

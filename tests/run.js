@@ -652,6 +652,35 @@ async function planDashboard(session) {
   })()`);
 }
 
+async function planAgenda(session) {
+  return evaluate(session.cdp, `(() => {
+    const txt = (node) => node ? node.textContent.replace(/\\s+/g, ' ').trim() : null;
+    const wrap = document.querySelector('.plan-agenda-wrap');
+    const rows = Array.from(document.querySelectorAll('.plan-agenda-day'));
+    return {
+      role: wrap ? wrap.getAttribute('role') : null,
+      ariaLabel: wrap ? wrap.getAttribute('aria-label') : null,
+      label: txt(document.querySelector('.plan-agenda-wrap .plan-label')),
+      rows: rows.map((row) => {
+        const date = row.querySelector('.plan-agenda-date');
+        return {
+          date: row.getAttribute('data-date'),
+          datetime: date ? date.getAttribute('datetime') : null,
+          dateText: txt(date),
+          recovery: txt(row.querySelector('.plan-agenda-recovery')),
+          items: Array.from(row.querySelectorAll('.plan-agenda-item')).map((item) => ({
+            kind: txt(item.querySelector('.plan-kind')),
+            routine: txt(item.querySelector('.plan-agenda-routine')),
+            time: txt(item.querySelector('.plan-agenda-time'))
+          }))
+        };
+      }),
+      upcomingLabel: txt(document.querySelector('.plan-upcoming-wrap .plan-label')),
+      upcomingRows: document.querySelectorAll('.plan-upcoming li').length
+    };
+  })()`);
+}
+
 async function planConfigSheet(session) {
   return evaluate(session.cdp, `(() => {
     const q = (sel) => document.querySelector(sel);
@@ -2761,6 +2790,91 @@ async function c34PlanoLayoutI18n() {
   }
 }
 
+async function c35AgendaDiaria() {
+  console.log('\n== C35 — agenda dos próximos 7 dias ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-27', user: 'plano-c35' });
+  try {
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await setPlanConfig(s, { base: '1', opt: '2', baseWeekday: '2', optWeekday: '6' });
+    await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
+
+    let a = await planAgenda(s);
+    const dates = a.rows.map((row) => row.date);
+    checkEq('C35 agenda começa hoje e cobre sete dias locais', dates.join(','),
+      '2026-10-27,2026-10-28,2026-10-29,2026-10-30,2026-10-31,2026-11-01,2026-11-02');
+    check('C35 cada dia mostra a data local legível',
+      a.rows.every((row) => row.datetime === row.date && row.dateText === planDateLabel(row.date)), a.rows);
+    check('C35 agenda rotulada e agrupada para leitores de tela',
+      a.label === 'Próximos 7 dias' && a.role === 'group' && a.ariaLabel === 'Próximos 7 dias', a);
+
+    const base = a.rows.filter((row) => row.date === '2026-10-27')[0];
+    check('C35 27/10 mostra a rotina base com horário',
+      !!base && base.recovery === null && base.items.length === 1 &&
+      base.items[0].kind === 'Rotina base' && base.items[0].routine === 'Rotina A — Força' &&
+      base.items[0].time === 'Início 20:15', base);
+
+    const recovery = a.rows.filter((row) => row.date === '2026-10-28')[0];
+    check('C35 28/10 mostra recuperação sem treino',
+      !!recovery && recovery.recovery === 'Recuperação / sem treino' && recovery.items.length === 0, recovery);
+    checkEq('C35 dias sem treino somam cinco',
+      a.rows.filter((row) => row.recovery === 'Recuperação / sem treino').length, 5);
+
+    const saturday = a.rows.filter((row) => row.date === '2026-10-31')[0];
+    check('C35 sábado 31/10 mostra cardio opcional com rotina e horário',
+      !!saturday && saturday.items.length === 1 &&
+      saturday.items[0].kind === 'Cardio opcional · meta flexível de 50%' &&
+      saturday.items[0].routine === 'Rotina B — Cardio' &&
+      saturday.items[0].time === 'Início 20:15', saturday);
+
+    check('C35 lista de 4 semanas continua abaixo da agenda',
+      a.upcomingLabel === 'Próximas 4 semanas' && a.upcomingRows >= 4, a);
+
+    await s.cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360, height: 740, deviceScaleFactor: 2, mobile: true
+    });
+    await sleep(400);
+    const layout = await evaluate(s.cdp, `(() => {
+      const rows = Array.from(document.querySelectorAll('.plan-agenda-day')).map((row) => {
+        const r = row.getBoundingClientRect();
+        return { left: Math.round(r.left), right: Math.round(r.right) };
+      });
+      return {
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        rowsIn: rows.length === 7 && rows.every((r) => r.left >= 0 && r.right <= window.innerWidth),
+        rows: rows
+      };
+    })()`);
+    check('C35 agenda cabe em 360 px sem overflow horizontal',
+      layout.scrollW <= layout.innerW && layout.innerW <= 360 && layout.rowsIn, layout);
+
+    await pickLang(s, 'en');
+    a = await planAgenda(s);
+    const enBase = a.rows.filter((row) => row.date === '2026-10-27')[0];
+    const enRecovery = a.rows.filter((row) => row.date === '2026-10-28')[0];
+    check('C35 agenda em inglês',
+      a.label === 'Next 7 days' && !!enBase && enBase.items.length === 1 &&
+      enBase.items[0].kind === 'Base routine' && enBase.items[0].time === 'Start 20:15' &&
+      !!enRecovery && enRecovery.recovery === 'Recovery / no workout',
+      { a: a, base: enBase, recovery: enRecovery });
+
+    await pickLang(s, 'es');
+    a = await planAgenda(s);
+    const esBase = a.rows.filter((row) => row.date === '2026-10-27')[0];
+    const esRecovery = a.rows.filter((row) => row.date === '2026-10-28')[0];
+    check('C35 agenda em espanhol',
+      a.label === 'Próximos 7 días' && !!esBase && esBase.items.length === 1 &&
+      esBase.items[0].kind === 'Rutina base' && esBase.items[0].time === 'Inicio 20:15' &&
+      !!esRecovery && esRecovery.recovery === 'Recuperación / sin entrenamiento',
+      { a: a, base: esBase, recovery: esRecovery });
+
+    await s.cdp.send('Emulation.clearDeviceMetricsOverride');
+  } finally {
+    await close(s);
+  }
+}
+
 async function c14CacheIsolation() {
   console.log('\n== C14 — ativação do SW isola caches do app ==');
   const source = fs.readFileSync(path.join(WEBAPP, 'sw.js'), 'utf8');
@@ -2858,6 +2972,7 @@ async function main() {
     await c32PlanoAdaptativo();
     await c33PlanoAdiantadoOffline();
     await c34PlanoLayoutI18n();
+    await c35AgendaDiaria();
   } finally {
     if (chrome) {
       try { chrome.kill('SIGKILL'); } catch (err) { /* noop */ }

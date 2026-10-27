@@ -207,6 +207,9 @@
       'plan.start': 'Iniciar rotina',
       'plan.missingRoutine': 'A rotina deste plano não está disponível. Abra as configurações e escolha outra.',
       'plan.upcoming': 'Próximas 4 semanas',
+      'plan.agenda': 'Próximos 7 dias',
+      'plan.agenda.recovery': 'Recuperação / sem treino',
+      'plan.agenda.time': 'Início {time}',
       'plan.clearCheckins': 'Limpar check-ins de bem-estar',
       'plan.clearCheckinsConfirm': 'Apagar sono, energia, esforço e humor de todos os treinos? As conclusões dos treinos são mantidas.',
       'plan.clearCheckinsDone': 'Check-ins apagados. Conclusões mantidas.',
@@ -436,6 +439,9 @@
       'plan.start': 'Start routine',
       'plan.missingRoutine': 'This plan’s routine is not available. Open the settings and pick another one.',
       'plan.upcoming': 'Next 4 weeks',
+      'plan.agenda': 'Next 7 days',
+      'plan.agenda.recovery': 'Recovery / no workout',
+      'plan.agenda.time': 'Start {time}',
       'plan.clearCheckins': 'Clear wellness check-ins',
       'plan.clearCheckinsConfirm': 'Erase sleep, energy, effort and mood from all workouts? Workout completions are kept.',
       'plan.clearCheckinsDone': 'Check-ins cleared. Completions kept.',
@@ -665,6 +671,9 @@
       'plan.start': 'Iniciar rutina',
       'plan.missingRoutine': 'La rutina de este plan no está disponible. Abre la configuración y elige otra.',
       'plan.upcoming': 'Próximas 4 semanas',
+      'plan.agenda': 'Próximos 7 días',
+      'plan.agenda.recovery': 'Recuperación / sin entrenamiento',
+      'plan.agenda.time': 'Inicio {time}',
       'plan.clearCheckins': 'Borrar check-ins de bienestar',
       'plan.clearCheckinsConfirm': '¿Borrar sueño, energía, esfuerzo y humor de todos los entrenamientos? Las conclusiones se mantienen.',
       'plan.clearCheckinsDone': 'Check-ins borrados. Conclusiones mantenidas.',
@@ -1476,6 +1485,41 @@
     start.addEventListener('click', function () { planStart(nextKind); });
     nextBox.appendChild(start);
     body.appendChild(nextBox);
+
+    var agenda = el('div', 'plan-agenda-wrap');
+    agenda.setAttribute('role', 'group');
+    agenda.setAttribute('aria-label', t('plan.agenda'));
+    agenda.appendChild(el('span', 'plan-label', t('plan.agenda')));
+    var agendaList = el('ul', 'plan-agenda');
+    var scheduled = api.upcoming(plan, today, 4).filter(function (item) {
+      return !(item.kind === 'optional' && plan.config.optionalRoutineId == null);
+    });
+    for (var dayOffset = 0; dayOffset < 7; dayOffset++) {
+      var agendaDate = api.addDays(today, dayOffset);
+      var dayItems = scheduled.filter(function (item) { return item.date === agendaDate; });
+      var dayRow = el('li', 'plan-agenda-day');
+      dayRow.setAttribute('data-date', agendaDate);
+      var dateNode = el('time', 'plan-agenda-date', planDateLabel(agendaDate));
+      dateNode.setAttribute('datetime', agendaDate);
+      dayRow.appendChild(dateNode);
+      var dayBody = el('div', 'plan-agenda-items');
+      if (!dayItems.length) {
+        dayBody.appendChild(el('span', 'plan-agenda-recovery', t('plan.agenda.recovery')));
+      } else {
+        dayItems.forEach(function (item) {
+          var line = el('div', 'plan-agenda-item');
+          line.appendChild(el('span', 'plan-kind plan-kind-' + item.kind, t('plan.kind.' + item.kind)));
+          var routine = routineById(item.routineId);
+          if (routine && routine.name) line.appendChild(el('span', 'plan-agenda-routine', routine.name));
+          line.appendChild(el('span', 'plan-agenda-time', t('plan.agenda.time', { time: item.startTime })));
+          dayBody.appendChild(line);
+        });
+      }
+      dayRow.appendChild(dayBody);
+      agendaList.appendChild(dayRow);
+    }
+    agenda.appendChild(agendaList);
+    body.appendChild(agenda);
 
     var upcoming = api.upcoming(plan, today, 4).filter(function (item) {
       if (item.kind === 'optional' && plan.config.optionalRoutineId == null) return false;

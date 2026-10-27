@@ -41,8 +41,9 @@ the browser, and it behaves like a native app.
 - **Living local plan** — a plan layered on top of wger: a Tuesday **base**
   session and an optional Saturday session with a flexible target of roughly
   half the weeks (an every-other-week cadence, not an obligation). Choose the
-  routine for each slot and the usual start/end time; the home screen shows the
-  upcoming dates.
+  routine for each slot and the usual start/end time. The home screen shows a
+  day-by-day agenda for the next 7 days (with recovery days marked) followed by
+  the longer 4-week schedule.
 - **Dates that follow what you actually did** — finishing early or late
   re-anchors the next base or optional date from the day you really trained.
   Sessions close to the planned date count for that slot; anything further away
