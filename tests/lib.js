@@ -161,7 +161,7 @@ async function newSession(opts) {
   await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Sao_Paulo' });
   await cdp.send('Storage.clearDataForOrigin', {
     origin: 'http://127.0.0.1:' + opts.appPort,
-    storageTypes: 'service_workers,cache_storage,local_storage'
+    storageTypes: 'service_workers,cache_storage,local_storage,indexed_db'
   });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: clockShim(opts.isoDate || '2026-10-23') });
   await cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + opts.appPort + '/?api=' + encodeURIComponent(opts.apiBase) });
@@ -186,6 +186,23 @@ async function newSession(opts) {
   return session;
 }
 
+// Abre outra aba na mesma origem sem limpar armazenamento: usada nos testes
+// de sincronização entre abas. A sessão já existente fornece auth e caches.
+async function newRelatedSession(opts) {
+  const target = await cdpHttp(opts.cdpPort, '/json/new?' + encodeURIComponent('about:blank'));
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  const cdp = new CDP(ws);
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+  await cdp.send('Network.enable');
+  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Sao_Paulo' });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: clockShim(opts.isoDate || '2026-10-23') });
+  await cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + opts.appPort + '/?api=' + encodeURIComponent(opts.apiBase) });
+  await waitFor(cdp, "document.readyState === 'complete'");
+  return { cdp, targetId: target.id, ws };
+}
+
 async function closeSession(session, cdpPort) {
   try { session.ws.close(); } catch (e) { /* noop */ }
   try { await fetch('http://127.0.0.1:' + cdpPort + '/json/close/' + session.targetId); } catch (e) { /* noop */ }
@@ -207,6 +224,7 @@ module.exports = {
   tempProfile,
   startChrome,
   newSession,
+  newRelatedSession,
   closeSession,
   evaluate,
   waitFor,

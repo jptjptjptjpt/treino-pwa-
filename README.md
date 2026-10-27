@@ -21,15 +21,19 @@ the browser, and it behaves like a native app.
   the routine default.
 - **Per-exercise timers** — an exercise timer starts on its first confirmed set,
   plus an overall session timer at the top.
-- **Editable sets after the fact** — kg and reps can be corrected at any time;
-  the app sends a `PATCH` with only the changed field.
+- **Editable sets after the fact** — kg, reps and RIR can be corrected at any
+  time; changes are queued locally and reconciled with full-state `PATCH`es.
 - **Cardio exercises** — record time (minutes) and distance (km) instead of
   sets, stored as wger workout logs.
-- **Cancel session** — abort a workout and delete the logs and session it
-  created, with a confirmation sheet.
+- **Cancel session** — abort a workout with one atomic session deletion; wger
+  removes its associated logs by cascade.
 - **History** — browse previous sessions, set by set.
-- **Draft recovery** — an in-progress workout survives a reload or a dropped
-  connection; finishing retries anything that failed to sync.
+- **Local-first draft recovery** — IndexedDB keeps the active draft and its
+  outbox across reloads, cold starts and dropped connections. Stable UUIDs let
+  the app recover committed writes without duplicating sessions or logs.
+- **Visible synchronization** — pending, syncing and error states stay visible,
+  with automatic and manual retry. A failed finish keeps the draft and session
+  open instead of discarding unsynced work.
 - **Three languages** — pt-BR, English and Spanish, including exercise names
   from wger translations with pt-BR fallback.
 - **Light theme** and a bottom-sheet UI tuned for phones.
@@ -105,13 +109,24 @@ node tests/run.js
 ```
 
 Requirements: Node 18+ and Chromium/Chrome on `PATH` (override with
-`CHROMIUM=/path/to/binary`). A run takes about 20 seconds and exits `0` only
-when every check passes. There are 201 checks covering login, the strength
-workout flow, iteration 2, cardio, cancelling sessions, rest days, i18n, the
-360 px layout, the menu, and extended mode on desktop and mobile.
+`CHROMIUM=/path/to/binary`). The run exits `0` only when every check passes.
+Coverage includes the workout flows, UUID-based synchronization, IndexedDB draft
+recovery, injected network failures, cancellation, i18n, mobile/desktop layout,
+and service-worker cache isolation.
 
-See [`tests/README.md`](tests/README.md) for the mock data, the determinism
-setup, the full scenario list and how to add a scenario.
+An optional Safari-engine preflight uses Playwright WebKit as development-only
+tooling (the app and core suite still need no npm dependencies):
+
+```sh
+npm ci
+npx playwright install webkit
+npm run test:webkit
+```
+
+See [`tests/README.md`](tests/README.md) for the mock data and automated scenarios,
+and [`tests/IOS_REGRESSION.md`](tests/IOS_REGRESSION.md) for the physical-iPhone
+installed-PWA regression. Linux WebKit is a preflight, not a substitute for the
+on-device iOS test.
 
 ## Usage guide
 

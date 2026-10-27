@@ -1,0 +1,217 @@
+/* Rascunhos de treino em IndexedDB — PWA sem dependências.
+ * Exposto como window.TreinoDB; nenhum fallback para localStorage.
+ */
+(function (global) {
+  'use strict';
+
+  var DB_NAME = 'treino.pwa.v1';
+  var DB_VERSION = 1;
+  var STORE = 'drafts';
+  var OWNER_INDEX = 'ownerKey';
+
+  var db = null;
+  var opening = null;
+  var chains = Object.create(null);
+
+  function open() {
+    if (db) return Promise.resolve(db);
+    if (opening) return opening;
+    if (typeof global.indexedDB === 'undefined' || !global.indexedDB) {
+      return Promise.reject(new Error(
+        'IndexedDB indisponível neste navegador; não é possível salvar rascunhos.'
+      ));
+    }
+
+    var blocked = false;
+    opening = new Promise(function (resolve, reject) {
+      var req;
+      try {
+        req = global.indexedDB.open(DB_NAME, DB_VERSION);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+
+      req.onupgradeneeded = function () {
+        var conn = req.result;
+        var store = conn.objectStoreNames.contains(STORE)
+          ? req.transaction.objectStore(STORE)
+          : conn.createObjectStore(STORE, { keyPath: 'key' });
+        if (!store.indexNames.contains(OWNER_INDEX)) {
+          store.createIndex(OWNER_INDEX, 'ownerKey', { unique: false });
+        }
+      };
+
+      req.onsuccess = function () {
+        var conn = req.result;
+        if (blocked) {
+          conn.close();
+          return;
+        }
+        db = conn;
+        opening = null;
+        conn.onversionchange = function () { close(); };
+        conn.onclose = function () { if (db === conn) db = null; };
+        resolve(conn);
+      };
+
+      req.onerror = function () {
+        opening = null;
+        reject(req.error || new Error('Falha ao abrir o banco de rascunhos.'));
+      };
+
+      req.onblocked = function () {
+        blocked = true;
+        opening = null;
+        reject(new Error('O banco de rascunhos está bloqueado por outra aba.'));
+      };
+    });
+
+    return opening;
+  }
+
+  function close() {
+    var conn = db;
+    db = null;
+    if (conn) conn.close();
+    return Promise.resolve();
+  }
+
+  function enqueue(key, job) {
+    var prev = chains[key] || Promise.resolve();
+    var run = prev.then(job);
+    var gate = run.then(function () {}, function () {});
+    chains[key] = gate;
+    gate.then(function () {
+      if (chains[key] === gate) delete chains[key];
+    });
+    return run;
+  }
+
+  function pendingWrites() {
+    var waits = [];
+    for (var key in chains) waits.push(chains[key]);
+    return waits.length ? Promise.all(waits) : Promise.resolve();
+  }
+
+  async function getDraft(key) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(STORE, 'readonly');
+      var req = tx.objectStore(STORE).get(key);
+      req.onsuccess = function () {
+        resolve(req.result === undefined ? null : req.result);
+      };
+      req.onerror = function () {
+        reject(req.error || new Error('Falha ao ler o rascunho.'));
+      };
+    });
+  }
+
+  async function putDraft(key, draft) {
+    if (!draft || typeof draft !== 'object') {
+      throw new TypeError('putDraft: o rascunho precisa ser um objeto.');
+    }
+    return enqueue(key, function () {
+      return open().then(function (conn) {
+        return new Promise(function (resolve, reject) {
+          var record = {};
+          for (var field in draft) {
+            if (Object.prototype.hasOwnProperty.call(draft, field)) record[field] = draft[field];
+          }
+          record.key = key;
+          record.storedAt = Date.now();
+
+          var tx = conn.transaction(STORE, 'readwrite');
+          tx.oncomplete = function () { resolve(record); };
+          tx.onerror = function () { reject(tx.error || new Error('Falha ao gravar o rascunho.')); };
+          tx.onabort = function () {
+            reject(tx.error || new Error('A gravação do rascunho foi abortada.'));
+          };
+          tx.objectStore(STORE).put(record);
+        });
+      });
+    });
+  }
+
+  async function deleteDraft(key) {
+    return enqueue(key, function () {
+      return open().then(function (conn) {
+        return new Promise(function (resolve, reject) {
+          var tx = conn.transaction(STORE, 'readwrite');
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error || new Error('Falha ao apagar o rascunho.')); };
+          tx.onabort = function () {
+            reject(tx.error || new Error('A exclusão do rascunho foi abortada.'));
+          };
+          tx.objectStore(STORE).delete(key);
+        });
+      });
+    });
+  }
+
+  async function listDrafts(ownerKey) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(STORE, 'readonly');
+      var store = tx.objectStore(STORE);
+      var hasIndex = store.indexNames.contains(OWNER_INDEX);
+      var req;
+      if (hasIndex && ownerKey !== undefined && ownerKey !== null) {
+        req = store.index(OWNER_INDEX).getAll(IDBKeyRange.only(ownerKey));
+      } else {
+        req = store.getAll();
+      }
+
+      var out = [];
+      req.onsuccess = function () {
+        var rows = req.result || [];
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i] && rows[i].ownerKey === ownerKey) out.push(rows[i]);
+        }
+      };
+      tx.oncomplete = function () { resolve(out); };
+      tx.onerror = function () { reject(tx.error || new Error('Falha ao listar os rascunhos.')); };
+      tx.onabort = function () { reject(tx.error || new Error('A leitura dos rascunhos foi abortada.')); };
+    });
+  }
+
+  async function deleteDrafts(ownerKey) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(STORE, 'readwrite');
+      var store = tx.objectStore(STORE);
+      var hasIndex = store.indexNames.contains(OWNER_INDEX);
+      var useIndex = hasIndex && ownerKey !== undefined && ownerKey !== null;
+      var source = useIndex ? store.index(OWNER_INDEX) : store;
+      var cursor = useIndex ? source.openCursor(IDBKeyRange.only(ownerKey)) : source.openCursor();
+      var removed = 0;
+
+      cursor.onsuccess = function () {
+        var cur = cursor.result;
+        if (!cur) return;
+        if (cur.value && cur.value.ownerKey === ownerKey) {
+          cur.delete();
+          removed++;
+        }
+        cur.continue();
+      };
+      tx.oncomplete = function () { resolve(removed); };
+      tx.onerror = function () { reject(tx.error || new Error('Falha ao apagar os rascunhos.')); };
+      tx.onabort = function () { reject(tx.error || new Error('A exclusão dos rascunhos foi abortada.')); };
+    });
+  }
+
+  global.TreinoDB = {
+    open: open,
+    getDraft: getDraft,
+    putDraft: putDraft,
+    deleteDraft: deleteDraft,
+    listDrafts: listDrafts,
+    deleteDrafts: deleteDrafts,
+    close: close
+  };
+})(window);

@@ -46,7 +46,7 @@ execução completa leva cerca de 20 s.
 |---|---|
 | `lib.js` | infraestrutura: servidor estático, descoberta e subida do Chromium, cliente CDP mínimo, relógio fixo, criação/fechamento de aba, `evaluate`/`waitFor` e o contador de verificações |
 | `mock.js` | mock da API: rotinas, sequências computadas, traduções, logs e endpoints de controle (`/__log`, `/__reset`, `/__fail`) |
-| `run.js` | os cenários (`c0Login` … `c11ExtendedMobile`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
+| `run.js` | os cenários (`c0Login` … `c27RefreshToken`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
 
 ### Mock da API
 
@@ -79,8 +79,9 @@ Endpoints de controle (fora de `/api`):
 | Rota | Efeito |
 |---|---|
 | `GET /__log` | `{ entries, token }`: todas as requisições vistas, na ordem, com método, caminho (com query) e corpo JSON |
-| `GET /__reset` | limpa o log, as falhas programadas e reinicia os ids |
-| `POST /__fail` | programa falhas: `{ method, match, count, status }` — as próximas `count` requisições cujo caminho contenha `match` respondem `status` |
+| `GET /__state` | `{ sessions, logs }`: registros persistidos pelo mock, com seus UUIDs/ids |
+| `GET /__reset` | limpa o log, as falhas programadas, sessões/logs e reinicia os ids |
+| `POST /__fail` | programa falhas: `{ method, match, count, status }` — as próximas `count` requisições cujo caminho contenha `match` respondem `status` antes de gravar; com `after: true`, a gravação acontece e só a resposta falha |
 
 ### Determinismo
 
@@ -94,26 +95,60 @@ navegador é fixado em `America/Sao_Paulo` via
 O mesmo script força `window.confirm` a responder `true`.
 
 Cada cenário abre uma **aba nova** (`/json/new`) e limpa
-`service_workers,cache_storage,local_storage` para a origem do app, então o
-service worker não serve versões antigas e o `localStorage` começa vazio. Para
-testar retomada, o reload acontece dentro da mesma aba.
+`service_workers,cache_storage,local_storage,indexed_db` para a origem do app,
+então service worker, preferências e rascunhos começam limpos. Para testar
+retomada, o reload acontece dentro da mesma aba; cenários de múltiplas abas usam
+uma aba relacionada sem limpar o armazenamento compartilhado.
 
 ## Cenários
 
 | Cenário | Cobre |
 |---|---|
 | `C0` | login: validação local sem requisição, credencial inválida com a mensagem traduzida, login válido, lista sem templates, `POST` de login e filtro `is_template=false` na API |
-| `C1` | rotina de força na iteração 1: valores por série (kg, reps, RIR), chip do esquema, superset, progresso, cronômetro que avança, confirmação de série (`POST` com `iteration`, alvos e `rir`), descanso 40 s, edição de kg com `PATCH` só do campo alterado, retomada após reload, `DELETE` ao desfazer |
+| `C1` | rotina de força na iteração 1: valores por série (kg, reps, RIR), chip do esquema, superset, progresso, cronômetro que avança, confirmação de série (`POST` com `iteration`, alvos e `rir`), descanso 40 s, edições com `PATCH`, retomada após reload e preservação do rascunho quando uma sincronização fica pendente |
 | `C2` | iteração 2 em sessão nova (`2026-10-24`): peso 51,25, descanso 1:20, RIR 1, `iteration: 2` no `POST` |
 | `C3` | cardio: tempo e distância, `POST` por parte, `PATCH` ao editar, `DELETE` ao limpar, `iteration` do dia |
-| `C4` | cancelar treino de cardio: `DELETE` das duas partes do log e da sessão |
-| `C5` | cancelar treino de força: "Voltar" e clique no fundo mantêm a sessão; confirmar apaga os dois logs e a sessão, limpa o rascunho, para cronômetro e descanso, esconde as ferramentas e mostra o toast |
+| `C4` | cancelar treino de cardio: um `DELETE` da sessão remove os logs em cascata e limpa o rascunho |
+| `C5` | cancelar treino de força: "Voltar" e clique no fundo mantêm a sessão; confirmar apaga a sessão e os logs em cascata, limpa o rascunho, para cronômetro e descanso, esconde as ferramentas e mostra o toast |
 | `C6` | dia de descanso: aviso, sem blocos, "Concluir" desabilitado e ferramentas escondidas |
 | `C7` | idiomas: pt-BR → inglês → espanhol → pt-BR no seletor das rotinas, com tela de treino, nomes traduzidos, fallback pt-BR, `<html lang>`, `localStorage` e persistência após reload |
 | `C8` | viewport 360×800: sem overflow horizontal nas rotinas, no treino e na folha de cancelamento; botões "Cancelar treino", "Concluir" e o painel do sheet dentro da tela |
 | `C9` | menu "⋯": abre no toque, itens e estados do toggle, link para a interface web completa em nova aba sem `opener`, fecha com Escape e com clique fora, presente também no histórico |
 | `C10` | modo estendido em 1280×900: persiste a escolha, rotinas em 2+ colunas, treino em duas colunas com a coluna lateral (séries e cronômetros), sem overflow, desliga e volta ao cartão |
 | `C11` | modo estendido ligado em 360×800 continua mobile: menu oculto, uma coluna, coluna lateral oculta e séries dentro do exercício |
+| `C12` | falha de `DELETE` ao cancelar: mantém a tela e o rascunho do treino e mostra erro em vez de confirmar o cancelamento |
+| `C13` | falha de `PATCH` seguida por outra edição bem-sucedida: preserva a pendência e reconcilia todos os valores ao concluir |
+| `C14` | ativação do service worker: remove caches antigos do Treino sem apagar caches de outras aplicações na mesma origem |
+| `C15` | criação local-first com UUID nativo, rascunho no IndexedDB e retomada após reload sem duplicar sessão/log |
+| `C16` | edição com falha: revisão pendente e indicador de erro sobrevivem ao reload e convergem sem duplicar |
+| `C17` | `POST` que grava no servidor mas cuja resposta falha (`after:true`): recuperação por `GET` do UUID sem duplicata |
+| `C18` | concluir drena a fila, envia `datetime_end`, preserva os logs e apaga o rascunho |
+| `C19` | cancelar faz um único `DELETE` da sessão e o servidor remove os logs em cascata |
+| `C20` | migração de rascunho legado de `localStorage` para IndexedDB, preservando ids numéricos e removendo a cópia antiga só após gravar |
+| `C21` | cardio com UUIDs separados para tempo/distância e remoção do tombstone após o `DELETE` |
+| `C22` | concluir offline mantém `closePending` e a sessão aberta; reconexão sincroniza, fecha e apaga o rascunho |
+| `C23` | falha no `DELETE` da sessão preserva treino/rascunho; retry cancela em cascata |
+| `C24` | cold start sem API: catálogo por usuário e blocos do rascunho renderizam offline; edição persiste e converge com o mesmo UUID quando a API volta |
+| `C25` | reabrir um treino com `closePending` cancela o fechamento automático; nova edição exige um "Concluir" explícito para fechar e apagar o rascunho |
+| `C26` | duas abas relacionadas recebem criações/edições via `BroadcastChannel` e convergem para um único log/UUID |
+| `C27` | token de acesso expirado é renovado uma vez; rascunho, sessão e log permanecem intactos e a edição reutiliza o mesmo UUID |
+
+## WebKit e iPhone
+
+O preflight opcional em Playwright WebKit usa ferramenta de desenvolvimento
+isolada da suíte principal:
+
+```sh
+npm ci
+npx playwright install webkit
+npm run test:webkit
+```
+
+Ele cobre o motor WebKit no Linux, não o ciclo de vida real de um PWA no iOS.
+Neste servidor, se a validação de bibliotecas do host falhar após instalar as
+dependências de sistema, use o workaround já validado:
+`PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 npm run test:webkit`.
+A regressão física no iPhone está em [`IOS_REGRESSION.md`](IOS_REGRESSION.md).
 
 ## Adicionar um cenário
 

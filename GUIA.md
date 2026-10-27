@@ -47,11 +47,17 @@ Endereço: **https://SEU-DOMINIO/treino/**
   número ou toque no **▾** para escolher na lista com descrições. Vazio = padrão 2.
   Toque no chip "RIR" ou no **ⓘ** do topo para ver a explicação completa.
 - **Cardio (esteira)**: registre **tempo (min)** e **distância (km)**.
+- **Sincronização**: o indicador mostra se está tudo salvo, quantas alterações
+  estão pendentes ou se houve erro. Sem internet, você pode continuar registrando:
+  os dados ficam no aparelho e são enviados quando a conexão voltar. Toque em
+  **Tentar de novo** se quiser repetir manualmente.
 
 ### Finalizar
-- Toque em **Concluir**: o app consolida tudo no servidor (re-tenta o que falhou),
-  fecha a sessão e mostra o resumo (duração, séries, volume).
-- Se algo ficar pendente por falta de rede, o resumo avisa o que não foi gravado.
+- Toque em **Concluir**: o app tenta sincronizar tudo antes de fechar a sessão e
+  mostra o resumo (duração, séries, volume).
+- Se algo ficar pendente por falta de rede, o resumo avisa, o rascunho continua
+  no aparelho e a sessão permanece aberta. Abra o treino novamente para revisar
+  os dados e conclua depois que a conexão voltar.
 
 ### Histórico
 - A tela de histórico mostra os treinos anteriores, série por série.
@@ -60,6 +66,9 @@ Endereço: **https://SEU-DOMINIO/treino/**
 
 ## 4. Dicas
 
-- O app funciona melhor **online** (os dados são salvos no servidor em tempo real).
+- Online, as alterações são enviadas ao servidor automaticamente. Offline, elas
+  ficam pendentes no aparelho até a conexão voltar — confira o indicador de sync.
+- Não apague os dados do navegador nem remova o app enquanto houver pendências.
+  Ao sair da conta, os rascunhos ficam preservados e separados por usuário.
 - Para atualizar o app quando houver novidades: basta abrir/recarregar — ele se
   atualiza sozinho.

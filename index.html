@@ -72,6 +72,11 @@
   </header>
   <main class="wrap">
     <div id="workout-tools" class="workout-tools" hidden>
+      <div id="sync-status" class="sync-status is-ok" hidden>
+        <span class="sync-dot" aria-hidden="true"></span>
+        <span id="sync-label"></span>
+        <button id="sync-retry" class="btn btn-ghost btn-sm" type="button" data-i18n="sync.retry" hidden>Tentar de novo</button>
+      </div>
       <button id="btn-cancel" class="btn btn-ghost btn-sm btn-danger-ghost" type="button" data-i18n="cancel.action">Cancelar treino</button>
     </div>
     <div id="workout-list" class="blocks"></div>
@@ -170,7 +175,9 @@
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="storage-error" class="storage-error" role="alert" data-i18n="storage.error" hidden>Armazenamento local indisponível.</div>
 
+<script src="db.js" defer></script>
 <script src="app.js" defer></script>
 </body>
 </html>

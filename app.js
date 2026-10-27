@@ -8,11 +8,11 @@
   var API_BASE = (qs.get('api') || location.origin).replace(/\/+$/, '');
   var LS_AUTH = 'treino.auth.v1';
   var LS_REST = 'treino.rest.v1';
-  var LS_WORKOUT = 'treino.workout.';
+  var LS_WORKOUT = 'treino.workout.'; // só para migrar rascunhos legados
   var NAME_LANGUAGE_ID = 7; // pt-br
-  var SESSION_MAX_AGE = 12 * 60 * 60 * 1000;
   var LS_LANG = 'treino.lang.v1';
   var LS_EXTENDED = 'treino.extended.v1';
+  var LS_ROUTINES = 'treino.routines.v1.'; // catálogo por dono (ownerKey no sufixo)
 
   var LANGS = [
     { code: 'pt-BR', short: 'PT', label: 'Português', api: 7, locale: 'pt-BR' },
@@ -69,6 +69,7 @@
       'workout.noExercises': 'Esta rotina não tem exercícios cadastrados.',
       'workout.open': 'Não foi possível abrir o treino.',
       'workout.resumed': 'Treino retomado',
+      'workout.offlineDay': 'Sem conexão — treino de {date} recuperado neste aparelho.',
       'workout.restDay': 'Hoje é dia de descanso nesta rotina.',
       'workout.closed': 'Treino fechado',
       'workout.progress': '{done}/{total} séries',
@@ -94,7 +95,15 @@
       'cancel.body': 'Os registros desta sessão serão apagados.',
       'cancel.confirm': 'Cancelar treino',
       'cancel.done': 'Treino cancelado',
-      'logout.confirm': 'Sair da conta neste aparelho?',
+      'cancel.error': 'Não foi possível apagar todos os registros. O treino foi mantido; tente cancelar novamente.',
+      'logout.confirm': 'Sair da conta neste aparelho? Rascunhos de treino não sincronizados ficam salvos neste aparelho.',
+      'sync.synced': 'Sincronizado',
+      'sync.syncing': 'Sincronizando…',
+      'sync.pending': '{n} pendente(s)',
+      'sync.error': 'Erro ao sincronizar',
+      'sync.retry': 'Tentar de novo',
+      'storage.error': 'Armazenamento local indisponível — os rascunhos deste treino não serão salvos neste aparelho.',
+      'workout.stale': 'O treino foi alterado em outra aba e foi recarregado.',
       'set.header': 'Série',
       'set.reps': 'reps',
       'set.seconds': 'seg',
@@ -205,6 +214,7 @@
       'workout.noExercises': 'This routine has no exercises.',
       'workout.open': 'Could not open the workout.',
       'workout.resumed': 'Workout resumed',
+      'workout.offlineDay': 'Offline — workout from {date} recovered on this device.',
       'workout.restDay': 'Today is a rest day in this routine.',
       'workout.closed': 'Workout closed',
       'workout.progress': '{done}/{total} sets',
@@ -230,7 +240,15 @@
       'cancel.body': "This session's records will be deleted.",
       'cancel.confirm': 'Cancel workout',
       'cancel.done': 'Workout cancelled',
-      'logout.confirm': 'Sign out of this device?',
+      'cancel.error': 'Could not delete every record. The workout was kept; try cancelling again.',
+      'logout.confirm': 'Sign out of this device? Unsynced workout drafts stay saved on this device.',
+      'sync.synced': 'Synced',
+      'sync.syncing': 'Syncing…',
+      'sync.pending': '{n} pending',
+      'sync.error': 'Sync error',
+      'sync.retry': 'Retry',
+      'storage.error': 'Local storage unavailable — workout drafts will not be saved on this device.',
+      'workout.stale': 'The workout was changed in another tab and was reloaded.',
       'set.header': 'Set',
       'set.reps': 'reps',
       'set.seconds': 'sec',
@@ -341,6 +359,7 @@
       'workout.noExercises': 'Esta rutina no tiene ejercicios registrados.',
       'workout.open': 'No se pudo abrir el entrenamiento.',
       'workout.resumed': 'Entrenamiento reanudado',
+      'workout.offlineDay': 'Sin conexión — entrenamiento del {date} recuperado en este dispositivo.',
       'workout.restDay': 'Hoy es día de descanso en esta rutina.',
       'workout.closed': 'Entrenamiento cerrado',
       'workout.progress': '{done}/{total} series',
@@ -366,7 +385,15 @@
       'cancel.body': 'Los registros de esta sesión se borrarán.',
       'cancel.confirm': 'Cancelar entrenamiento',
       'cancel.done': 'Entrenamiento cancelado',
-      'logout.confirm': '¿Salir de la cuenta en este dispositivo?',
+      'cancel.error': 'No se pudieron borrar todos los registros. El entrenamiento se mantuvo; intenta cancelarlo de nuevo.',
+      'logout.confirm': '¿Salir de la cuenta en este dispositivo? Los borradores no sincronizados quedan guardados en este dispositivo.',
+      'sync.synced': 'Sincronizado',
+      'sync.syncing': 'Sincronizando…',
+      'sync.pending': '{n} pendiente(s)',
+      'sync.error': 'Error al sincronizar',
+      'sync.retry': 'Reintentar',
+      'storage.error': 'Almacenamiento local no disponible — los borradores de este entrenamiento no se guardarán en este dispositivo.',
+      'workout.stale': 'El entrenamiento cambió en otra pestaña y se recargó.',
       'set.header': 'Serie',
       'set.reps': 'reps',
       'set.seconds': 'seg',
@@ -723,7 +750,9 @@
       var message = '';
       try { message = extractApiError(JSON.parse(text)); } catch (e) { /* texto puro */ }
       if (!message) message = text ? text.slice(0, 160) : t('error.status', { status: res.status });
-      throw new Error(message);
+      var error = new Error(message);
+      error.status = res.status;
+      throw error;
     }
     if (res.status === 204) return null;
     return res.json();
@@ -757,13 +786,306 @@
     return t('login.failStatus', { status: status });
   }
 
-  function clearLocalWorkouts() {
-    var keys = [];
-    for (var i = 0; i < localStorage.length; i++) {
-      var key = localStorage.key(i);
-      if (key && key.indexOf(LS_WORKOUT) === 0) keys.push(key);
+  // ---------- rascunhos duráveis (IndexedDB via db.js) ----------
+
+  var storageOk = false;
+  var storageReady = Promise.resolve();
+  var storageErrorShown = false;
+  var draftsCache = {}; // routineId -> rascunho do dono atual (para os chips)
+
+  function showStorageError(err) {
+    console.error('Armazenamento de rascunhos:', err);
+    var box = $('#storage-error');
+    if (!box) return;
+    box.textContent = t('storage.error');
+    box.hidden = false;
+    storageErrorShown = true;
+  }
+
+  function hideStorageError() {
+    var box = $('#storage-error');
+    if (box) box.hidden = true;
+    storageErrorShown = false;
+  }
+
+  function ownerKey() {
+    var user = auth && auth.user ? auth.user : {};
+    var name = user.username || user.email || user.id || 'anon';
+    return API_BASE + '::' + name;
+  }
+
+  function draftKeyFor(routineId, dayId, iteration) {
+    return ownerKey() + '|' + routineId + '|' + (dayId || 0) + '|' + (iteration || 1);
+  }
+
+  function loadDraftsCache() {
+    draftsCache = {};
+    if (!storageOk || !auth) return Promise.resolve();
+    return TreinoDB.listDrafts(ownerKey()).then(function (drafts) {
+      drafts.forEach(function (draft) {
+        if (draft && draft.routineId != null && draftHasVisibleEntries(draft)) {
+          draftsCache[draft.routineId] = draft;
+        }
+      });
+    }).catch(function (err) {
+      console.warn('Não foi possível listar os rascunhos.', err);
+    });
+  }
+
+  function updateDraftsCache(draft) {
+    if (!draft || draft.routineId == null) return;
+    if (draft.ownerKey !== ownerKey()) return;
+    if (draftHasVisibleEntries(draft)) draftsCache[draft.routineId] = draft;
+    else delete draftsCache[draft.routineId];
+  }
+
+  function removeDraftFromCache(routineId) {
+    delete draftsCache[routineId];
+  }
+
+  // UUID estável para sessões e registros: crypto.randomUUID quando existe,
+  // getRandomValues como fallback e aleatório simples como último recurso.
+  function uuid() {
+    var c = window.crypto;
+    if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+    var bytes = new Uint8Array(16);
+    if (c && typeof c.getRandomValues === 'function') {
+      c.getRandomValues(bytes);
+    } else {
+      for (var i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
     }
-    keys.forEach(function (key) { localStorage.removeItem(key); });
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    var hex = [];
+    for (var j = 0; j < 16; j++) hex.push(bytes[j].toString(16).padStart(2, '0'));
+    return hex[0] + hex[1] + hex[2] + hex[3] + '-' + hex[4] + hex[5] + '-' +
+      hex[6] + hex[7] + '-' + hex[8] + hex[9] + '-' +
+      hex[10] + hex[11] + hex[12] + hex[13] + hex[14] + hex[15];
+  }
+
+  var TAB_ID = uuid();
+  var broadcast = null;
+  try {
+    if (typeof BroadcastChannel === 'function') broadcast = new BroadcastChannel('treino.drafts.v1');
+  } catch (e) { broadcast = null; }
+
+  function notifyDraftChange(key, owner) {
+    if (!broadcast) return;
+    try { broadcast.postMessage({ tab: TAB_ID, key: key, ownerKey: owner }); } catch (e) { /* ignorado */ }
+  }
+
+  function entryIsPending(entry) {
+    return !!entry && (entry.deleted || !entry.serverKnown || entry.syncedRevision < entry.revision);
+  }
+
+  function eachDraftEntry(draft, fn) {
+    var sets = draft && draft.sets ? draft.sets : {};
+    Object.keys(sets).forEach(function (key) {
+      var item = sets[key];
+      if (!item) return;
+      if (item.minutes || item.distance) {
+        if (item.minutes) fn(item.minutes, key, 'minutes', item);
+        if (item.distance) fn(item.distance, key, 'distance', item);
+      } else {
+        fn(item, key, null, null);
+      }
+    });
+  }
+
+  function draftHasPendingEntries(draft) {
+    var pending = false;
+    eachDraftEntry(draft, function (entry) {
+      if (entryIsPending(entry)) pending = true;
+    });
+    return pending;
+  }
+
+  function draftHasVisibleEntries(draft) {
+    var visible = false;
+    eachDraftEntry(draft, function (entry) {
+      if (!entry.deleted) visible = true;
+    });
+    return visible;
+  }
+
+  function draftHasPendingWork(draft) {
+    return draftHasPendingEntries(draft) ||
+      !!(draft.sessionId && !draft.sessionKnown) ||
+      !!(draft.closePending && draft.sessionId && draft.sessionKnown);
+  }
+
+  function draftFromView(w) {
+    return {
+      ownerKey: w.ownerKey,
+      routineId: w.routine.id,
+      routineName: w.routine.name || '',
+      dayId: w.dayId,
+      iteration: w.iteration,
+      date: w.date,
+      revision: w.revision || 0,
+      sessionId: w.sessionId,
+      sessionKnown: !!w.sessionKnown,
+      closePending: !!w.closePending,
+      startedAt: w.startedAt,
+      sets: w.sets,
+      exTimes: w.exTimes,
+      // Blocos interpretados do dia: permitem renderizar o rascunho sem rede.
+      blocks: w.blocks
+    };
+  }
+
+  function persistWorkout() {
+    if (!view || !storageOk) {
+      if (view && !storageOk) showStorageError(new Error('IndexedDB indisponível'));
+      return Promise.resolve();
+    }
+    var key = view.draftKey;
+    var draft = draftFromView(view);
+    return TreinoDB.putDraft(key, draft).then(function (record) {
+      notifyDraftChange(key, draft.ownerKey);
+      updateDraftsCache(record);
+    }).catch(function (err) {
+      showStorageError(err);
+    });
+  }
+
+  // Catálogo de rotinas por dono (base da API + usuário): permite listar as
+  // rotinas já vistas depois de um cold start sem conexão.
+  function saveRoutineCatalog(routines) {
+    if (!auth) return;
+    writeJSON(LS_ROUTINES + ownerKey(), routines.map(function (routine) {
+      return { id: routine.id, name: routine.name, description: routine.description || '' };
+    }));
+  }
+
+  function loadRoutineCatalog() {
+    var catalog = readJSON(LS_ROUTINES + ownerKey());
+    catalog = Array.isArray(catalog) ? catalog.slice() : [];
+    var byId = {};
+    catalog.forEach(function (routine) { byId[String(routine.id)] = routine; });
+    // Rotinas que só existem como rascunho local também aparecem.
+    Object.keys(draftsCache).forEach(function (key) {
+      var draft = draftsCache[key];
+      if (!draft) return;
+      var id = String(draft.routineId);
+      if (!byId[id]) {
+        byId[id] = { id: draft.routineId, name: draft.routineName || '', description: '' };
+        catalog.push(byId[id]);
+      }
+      if (!byId[id].name && draft.routineName) byId[id].name = draft.routineName;
+    });
+    return catalog;
+  }
+
+  // Converte um rascunho legado (localStorage treino.workout.<routineId>) para
+  // o esquema versionado, usando os dados do dia já interpretado. Só migra
+  // quando a data e a iteração salvas batem com o dia selecionado; a cópia
+  // legada só é apagada depois da gravação no IndexedDB.
+  function buildMigratedDraft(routine, dayItem, parsed, saved) {
+    var byEntry = {};
+    parsed.blocks.forEach(function (block) {
+      block.entries.forEach(function (entry) {
+        byEntry[String(entry.id)] = { entry: entry, kind: block.kind };
+      });
+    });
+
+    function meta(key) {
+      var entryId = String(key).split(':')[0];
+      var found = byEntry[entryId];
+      if (!found) return null;
+      var index = Number(String(key).split(':')[1]) || 0;
+      return { entry: found.entry, kind: found.kind, prescription: entryPrescription(found.entry, index) };
+    }
+
+    function baseFields(key, m) {
+      return {
+        slotEntry: m.entry.id,
+        exerciseId: m.entry.exerciseId,
+        repUnit: m.entry.repUnit || 1,
+        name: m.entry.name
+      };
+    }
+
+    var sets = {};
+    Object.keys(saved.sets || {}).forEach(function (key) {
+      var item = saved.sets[key];
+      if (!item) return;
+      var m = meta(key);
+      if (!m) return;
+      if (item.minutes || item.distance) {
+        var state = { minutes: null, distance: null };
+        ['minutes', 'distance'].forEach(function (which) {
+          var part = item[which];
+          if (!part) return;
+          var fields = baseFields(key, m);
+          state[which] = {
+            id: part.logId != null ? String(part.logId) : uuid(),
+            slotEntry: fields.slotEntry,
+            exerciseId: fields.exerciseId,
+            unit: cardioUnit(which),
+            name: fields.name,
+            value: part.value != null ? Number(part.value) : null,
+            target: which === 'minutes' ? (m.entry.targetReps != null ? m.entry.targetReps : 10) : null,
+            revision: part.dirty ? 2 : 1,
+            syncedRevision: 1,
+            serverKnown: part.logId != null,
+            deleted: false
+          };
+          if (part.logId == null) state[which].syncedRevision = 0;
+        });
+        if (state.minutes || state.distance) sets[key] = state;
+        return;
+      }
+      if (item.logId == null && item.minutes == null && item.distance == null && item.reps == null) return;
+      var fields2 = baseFields(key, m);
+      sets[key] = {
+        id: item.logId != null ? String(item.logId) : uuid(),
+        slotEntry: fields2.slotEntry,
+        exerciseId: fields2.exerciseId,
+        repUnit: fields2.repUnit,
+        name: fields2.name,
+        kg: item.kg != null ? Number(item.kg) : null,
+        reps: item.reps != null ? Number(item.reps) : null,
+        rir: item.rir != null ? Number(item.rir) : null,
+        target: {
+          reps: m.prescription.reps,
+          rir: m.prescription.rir != null ? m.prescription.rir : m.entry.targetRir,
+          rest: m.prescription.rest || 0
+        },
+        revision: item.dirty ? 2 : 1,
+        syncedRevision: item.logId != null ? 1 : 0,
+        serverKnown: item.logId != null,
+        deleted: false
+      };
+    });
+
+    return {
+      ownerKey: ownerKey(),
+      routineId: routine.id,
+      routineName: routine.name || '',
+      dayId: dayItem.day.id,
+      iteration: dayItem.iteration,
+      date: dayItem.date,
+      revision: 2,
+      sessionId: saved.sessionId != null ? String(saved.sessionId) : uuid(),
+      sessionKnown: saved.sessionId != null,
+      closePending: false,
+      startedAt: saved.startedAt || Date.now(),
+      sets: sets,
+      exTimes: saved.exTimes || {},
+      blocks: parsed.blocks
+    };
+  }
+
+  async function migrateLegacyDraft(routine, dayItem, parsed, key) {
+    var saved = readJSON(LS_WORKOUT + routine.id);
+    if (!saved || !saved.startedAt) return null;
+    if (saved.date !== dayItem.date || saved.iteration !== dayItem.iteration) return null;
+    var draft = buildMigratedDraft(routine, dayItem, parsed, saved);
+    await TreinoDB.putDraft(key, draft);
+    try { localStorage.removeItem(LS_WORKOUT + routine.id); } catch (e) { /* modo privado */ }
+    notifyDraftChange(key, draft.ownerKey);
+    return draft;
   }
 
   function gotoLogin(message) {
@@ -844,8 +1166,11 @@
   function logout() {
     if (!confirm(t('logout.confirm'))) return;
     saveAuth(null);
-    clearLocalWorkouts();
+    // Rascunhos no IndexedDB são do dono da conta e NÃO são apagados aqui:
+    // pendências de sincronização sobrevivem ao logout e retomam no próximo
+    // login do mesmo usuário neste aparelho.
     localStorage.removeItem(LS_REST);
+    draftsCache = {};
     view = null;
     stopRest();
     releaseWakeLock();
@@ -883,7 +1208,10 @@
     var user = auth && auth.user;
     var name = user && (user.username || user.email) ? (user.username || user.email) : '';
     $('#user-name').textContent = name;
-    loadRoutines();
+    storageReady.then(loadDraftsCache).then(function () {
+      loadRoutines();
+      resumePendingSyncs();
+    });
   }
 
   function renderRoutines() {
@@ -907,8 +1235,7 @@
       info.appendChild(el('h2', null, routine.name || t('routines.fallback')));
       if (routine.description) info.appendChild(el('p', null, routine.description));
 
-      var saved = readJSON(LS_WORKOUT + routine.id);
-      if (saved && saved.startedAt && Date.now() - saved.startedAt < SESSION_MAX_AGE) {
+      if (draftsCache[routine.id]) {
         info.appendChild(el('span', 'routine-chip', t('routines.inProgress')));
       }
       card.appendChild(info);
@@ -925,10 +1252,17 @@
     try {
       var data = await apiJSON('/api/v2/routine/?limit=100&is_template=false');
       routinesCache = data.results || [];
+      saveRoutineCatalog(routinesCache);
       renderRoutines();
     } catch (err) {
       if (err instanceof AuthError) {
         handleError(err);
+        return;
+      }
+      var cached = loadRoutineCatalog();
+      if (cached.length) {
+        routinesCache = cached;
+        renderRoutines();
         return;
       }
       list.innerHTML = '';
@@ -1201,67 +1535,31 @@
         return;
       }
 
-      var startWorkoutSaved = readJSON(LS_WORKOUT + routine.id);
-      var sets = {};
-      var exTimes = {};
-      var sessionId = null;
-      var startedAt = Date.now();
-
-      if (startWorkoutSaved && startWorkoutSaved.startedAt &&
-          Date.now() - startWorkoutSaved.startedAt < SESSION_MAX_AGE) {
-        sets = startWorkoutSaved.sets || {};
-        exTimes = startWorkoutSaved.exTimes || {};
-        sessionId = startWorkoutSaved.sessionId || null;
-        startedAt = startWorkoutSaved.startedAt;
-      }
-
-      var validKeys = new Set();
-      var validEntryIds = new Set();
-      parsed.blocks.forEach(function (block) {
-        block.entries.forEach(function (entry) {
-          if (block.kind !== 'cardio') validEntryIds.add(String(entry.id));
-          var count = block.kind === 'cardio' ? 1 : entry.setCount;
-          for (var i = 0; i < count; i++) validKeys.add(entry.id + ':' + i);
-        });
-      });
-      Object.keys(sets).forEach(function (key) {
-        if (!validKeys.has(key)) delete sets[key];
-      });
-      Object.keys(exTimes).forEach(function (id) {
-        if (!validEntryIds.has(String(id))) delete exTimes[id];
-      });
-
-      view = {
-        routine: routine,
-        blocks: parsed.blocks,
-        dayCount: 1,
-        dayId: dayItem.day.id,
-        iteration: dayItem.iteration,
-        date: dayItem.date,
-        open: new Set(),
-        sets: sets,
-        exTimes: exTimes,
-        sessionId: sessionId,
-        startedAt: startedAt,
-        busy: false
-      };
-
-      var firstOpen = firstIncompleteBlock();
-      if (firstOpen) view.open.add(firstOpen);
-
-      renderWorkout();
-      $('#workout-tools').hidden = false;
-      updateProgress();
-      startWorkoutClock();
-      maybeResumeRest();
-      requestWakeLock();
-      $('#btn-finish').disabled = false;
-
-      if (Object.keys(sets).length) toast(t('workout.resumed'));
+      await openWorkoutFromParsed(routine, dayItem, parsed, {});
     } catch (err) {
       if (err instanceof AuthError) {
         handleError(err);
         return;
+      }
+      // Sem a API, tenta reabrir um rascunho salvo desta rotina com os
+      // blocos guardados nele. Se não houver, mantém o erro de sempre.
+      var recovered = null;
+      try {
+        recovered = await recoverOfflineWorkout(routine);
+      } catch (err2) {
+        console.warn('Recuperação offline falhou.', err2);
+      }
+      if (recovered) {
+        try {
+          await openWorkoutFromParsed(routine, {
+            day: { id: recovered.dayId, name: '' },
+            iteration: recovered.iteration,
+            date: recovered.date
+          }, { blocks: recovered.blocks }, { draft: recovered, recovered: true });
+          return;
+        } catch (err3) {
+          console.warn('Não foi possível reabrir o rascunho offline.', err3);
+        }
       }
       $('#workout-list').innerHTML = '';
       $('#workout-tools').hidden = true;
@@ -1277,6 +1575,129 @@
     }
   }
 
+  // Sem rede: reabre o rascunho do dia atual (preferência) ou o mais recente
+  // desta rotina, com os blocos guardados no próprio rascunho. Nunca inventa
+  // dia/iteração nova nem anexa o rascunho a um dia diferente do salvo.
+  async function recoverOfflineWorkout(routine) {
+    if (!storageOk || !auth) return null;
+    var drafts = await TreinoDB.listDrafts(ownerKey());
+    var today = localDateISO();
+    var candidates = drafts.filter(function (draft) {
+      return draft && draft.routineId === routine.id &&
+        Array.isArray(draft.blocks) && draft.blocks.length;
+    });
+    if (!candidates.length) return null;
+    candidates.sort(function (a, b) {
+      var at = a.date === today ? 0 : 1;
+      var bt = b.date === today ? 0 : 1;
+      if (at !== bt) return at - bt;
+      if (a.date !== b.date) return String(b.date).localeCompare(String(a.date));
+      return (b.storedAt || 0) - (a.storedAt || 0);
+    });
+    return candidates[0];
+  }
+
+  async function openWorkoutFromParsed(routine, dayItem, parsed, opts) {
+    opts = opts || {};
+    var draftKey = draftKeyFor(routine.id, dayItem.day.id, dayItem.iteration);
+    var draft = opts.draft || null;
+    await storageReady;
+    if (storageOk && !draft) {
+      try {
+        draft = await TreinoDB.getDraft(draftKey);
+        if (!draft && !opts.recovered) {
+          draft = await migrateLegacyDraft(routine, dayItem, parsed, draftKey);
+        }
+      } catch (err) {
+        showStorageError(err);
+        draft = null;
+      }
+    }
+    // Recuperação offline nunca sobrescreve o rascunho com dados vazios.
+    if (opts.recovered && !draft) throw new Error(t('workout.open'));
+
+    var sets = draft && draft.sets ? draft.sets : {};
+    var exTimes = draft && draft.exTimes ? draft.exTimes : {};
+
+    var validKeys = new Set();
+    var validEntryIds = new Set();
+    parsed.blocks.forEach(function (block) {
+      block.entries.forEach(function (entry) {
+        if (block.kind !== 'cardio') validEntryIds.add(String(entry.id));
+        var count = block.kind === 'cardio' ? 1 : entry.setCount;
+        for (var i = 0; i < count; i++) validKeys.add(entry.id + ':' + i);
+      });
+    });
+    Object.keys(sets).forEach(function (key) {
+      if (validKeys.has(key)) return;
+      // Chaves que sumiram da rotina só ficam se ainda há algo a sincronizar.
+      var item = sets[key];
+      var keep = false;
+      if (item) {
+        if (item.minutes || item.distance) {
+          keep = !!(item.minutes && entryIsPending(item.minutes)) ||
+            !!(item.distance && entryIsPending(item.distance));
+        } else {
+          keep = entryIsPending(item);
+        }
+      }
+      if (!keep) delete sets[key];
+    });
+    Object.keys(exTimes).forEach(function (id) {
+      if (!validEntryIds.has(String(id))) delete exTimes[id];
+    });
+
+    // Um rascunho com closePending reaberto volta a ser rascunho comum: o
+    // encerramento da sessão exige um novo "Concluir" explícito, para que
+    // edições feitas após reabrir não sejam fechadas/apagadas por baixo.
+    var reopeningFinished = !!(draft && draft.closePending);
+    var needsEnrich = !!(draft && (!draft.routineName ||
+      !Array.isArray(draft.blocks) || !draft.blocks.length));
+
+    view = {
+      routine: routine,
+      blocks: parsed.blocks,
+      dayCount: 1,
+      dayId: dayItem.day.id,
+      iteration: dayItem.iteration,
+      date: dayItem.date,
+      draftKey: draftKey,
+      ownerKey: ownerKey(),
+      open: new Set(),
+      sets: sets,
+      exTimes: exTimes,
+      sessionId: draft && draft.sessionId ? draft.sessionId : uuid(),
+      sessionKnown: draft ? !!draft.sessionKnown : false,
+      closePending: false,
+      revision: draft && draft.revision ? draft.revision : 0,
+      startedAt: draft && draft.startedAt ? draft.startedAt : Date.now(),
+      busy: false
+    };
+
+    var firstOpen = firstIncompleteBlock();
+    if (firstOpen) view.open.add(firstOpen);
+
+    renderWorkout();
+    $('#workout-tools').hidden = false;
+    updateProgress();
+    updateSyncStatus();
+    startWorkoutClock();
+    maybeResumeRest();
+    requestWakeLock();
+    $('#btn-finish').disabled = false;
+    if (draft) queueSync(draftKey);
+    if (draft && (reopeningFinished || needsEnrich)) persistWorkout();
+
+    if (opts.recovered) toast(t('workout.offlineDay', { date: dayItem.date }));
+    else if (draft && draftHasVisibleEntries(view)) toast(t('workout.resumed'));
+  }
+
+  function slotDone(block, entry, index) {
+    var item = view.sets[entry.id + ':' + index];
+    if (block.kind === 'cardio') return !!cardioState(item);
+    return !!(item && !item.deleted);
+  }
+
   function firstIncompleteBlock() {
     if (!view) return null;
     for (var b = 0; b < view.blocks.length; b++) {
@@ -1284,7 +1705,7 @@
       for (var e = 0; e < block.entries.length; e++) {
         var count = block.kind === 'cardio' ? 1 : block.entries[e].setCount;
         for (var i = 0; i < count; i++) {
-          if (!view.sets[block.entries[e].id + ':' + i]) return block.key;
+          if (!slotDone(block, block.entries[e], i)) return block.key;
         }
       }
     }
@@ -1300,7 +1721,7 @@
         var count = block.kind === 'cardio' ? 1 : entry.setCount;
         total += count;
         for (var i = 0; i < count; i++) {
-          if (view.sets[entry.id + ':' + i]) done += 1;
+          if (slotDone(block, entry, i)) done += 1;
         }
       });
     });
@@ -1368,14 +1789,14 @@
 
   function entryHasSets(entry) {
     for (var i = 0; i < entry.setCount; i++) {
-      if (view.sets[entry.id + ':' + i]) return true;
+      if (liveSetValue(entry.id + ':' + i)) return true;
     }
     return false;
   }
 
   function entryAllSetsDone(entry) {
     for (var i = 0; i < entry.setCount; i++) {
-      if (!view.sets[entry.id + ':' + i]) return false;
+      if (!liveSetValue(entry.id + ':' + i)) return false;
     }
     return true;
   }
@@ -1822,7 +2243,7 @@
     for (var i = 0; i < entry.setCount; i++) {
       (function (index2) {
         var key = entry.id + ':' + index2;
-        var saved = view.sets[key];
+        var saved = liveSetValue(key);
         var prescription = entryPrescription(entry, index2);
         var defaultWeight = prescription.weight != null
           ? prescription.weight
@@ -1903,26 +2324,28 @@
     button.title = done ? t('set.unregister') : t('set.register');
   }
 
-  var logPatches = {};
-
   function rirFallback(entry, prescription) {
     var rir = prescription && prescription.rir != null ? prescription.rir : entry.targetRir;
     return rir != null ? Number(rir) : 2;
   }
 
-  function patchLog(logId, body) {
-    var chain = (logPatches[logId] || Promise.resolve()).catch(function () {});
-    var run = chain.then(function () {
-      return apiJSON('/api/v2/workoutlog/' + logId + '/', { method: 'PATCH', body: body });
-    });
-    logPatches[logId] = run.catch(function () {});
-    return run;
+  function nextRevision() {
+    if (!view) return 1;
+    view.revision = (view.revision || 0) + 1;
+    return view.revision;
   }
 
-  async function updateSetLog(entry, key, inputs) {
+  function liveSetValue(key) {
+    var item = view && view.sets ? view.sets[key] : null;
+    return item && !item.deleted ? item : null;
+  }
+
+  // Local-first: a edição vale na hora (UI + IndexedDB); a sincronização vai
+  // atrás em segundo plano. Nada aqui espera a rede.
+  function updateSetLog(entry, key, inputs) {
     if (!view) return;
     var saved = view.sets[key];
-    if (!saved || !saved.logId) return;
+    if (!saved || saved.deleted) return;
 
     var kgValue = parseNum(inputs.kg.value);
     var repsValue = parseNum(inputs.reps.value);
@@ -1957,87 +2380,32 @@
     }
 
     var savedRir = saved.rir == null ? null : Number(saved.rir);
+    var savedKg = saved.kg == null ? null : Number(saved.kg);
+    if (repsValue === Number(saved.reps) && kgValue === savedKg && rirValue === savedRir) return;
 
-    var body = {};
-    if (repsValue !== Number(saved.reps)) body.repetitions = repsValue;
-    if (kgValue != null && kgValue !== Number(saved.kg)) {
-      body.weight = kgValue;
-      body.weight_unit = 1;
-    }
-    if (rirValue != null && rirValue !== savedRir) body.rir = rirValue;
-    if (!Object.keys(body).length) return;
-
-    if (body.repetitions != null) saved.reps = repsValue;
-    if (body.weight != null) saved.kg = kgValue;
-    if (body.rir != null) saved.rir = rirValue;
+    saved.kg = kgValue;
+    saved.reps = repsValue;
+    saved.rir = rirValue;
+    saved.revision = nextRevision();
     persistWorkout();
-
-    try {
-      await patchLog(saved.logId, body);
-      if (!view || view.sets[key] !== saved) return;
-      delete saved.dirty;
-      persistWorkout();
-      toast(t('set.updated'));
-    } catch (err) {
-      if (!view || view.sets[key] !== saved) return;
-      saved.dirty = true;
-      persistWorkout();
-      handleError(err);
-    }
+    queueSync(view.draftKey);
+    toast(t('set.updated'));
   }
 
-  function setPayload(entry, sessionId, key, kgValue, repsValue, rirValue) {
-    var prescription = entryPrescription(entry, Number(String(key).split(':')[1]) || 0);
-    var payload = {
-      date: localDateISO(),
-      session: sessionId,
-      routine: view.routine.id,
-      iteration: view && view.iteration ? view.iteration : 1,
-      slot_entry: entry.id,
-      exercise: entry.exerciseId,
-      repetitions_unit: entry.repUnit || 1,
-      repetitions: repsValue
-    };
-    if (prescription.reps != null) payload.repetitions_target = prescription.reps;
-    if (kgValue != null) {
-      payload.weight = kgValue;
-      payload.weight_unit = 1;
-    }
-    if (rirValue != null) {
-      payload.rir = rirValue;
-      var rirTarget = prescription.rir != null ? prescription.rir : entry.targetRir;
-      if (rirTarget != null) payload.rir_target = rirTarget;
-    }
-    if (prescription.rest) {
-      payload.rest = prescription.rest;
-      payload.rest_target = prescription.rest;
-    }
-    return payload;
-  }
-
-  async function toggleSet(entry, key, row, inputs, button) {
+  function toggleSet(entry, key, row, inputs, button) {
     if (!view || view.busy) return;
     var current = view.sets[key];
 
-    if (current) {
+    if (current && !current.deleted) {
       if (!confirm(t('set.removeConfirm'))) return;
-      view.busy = true;
-      button.disabled = true;
-      try {
-        var res = await api('/api/v2/workoutlog/' + current.logId + '/', { method: 'DELETE' });
-        if (!res.ok && res.status !== 404) throw new Error(t('set.removeError'));
-        delete view.sets[key];
-        untrackEntryTimer(entry);
-        persistWorkout();
-        setRowDone(row, inputs, button, false);
-        updateProgress();
-        toast(t('set.removed'));
-      } catch (err) {
-        handleError(err);
-      } finally {
-        view.busy = false;
-        button.disabled = false;
-      }
+      current.deleted = true;
+      current.revision = nextRevision();
+      untrackEntryTimer(entry);
+      persistWorkout();
+      setRowDone(row, inputs, button, false);
+      updateProgress();
+      toast(t('set.removed'));
+      queueSync(view.draftKey);
       return;
     }
 
@@ -2057,33 +2425,52 @@
       inputs.rir.value = String(rirValue);
     }
 
-    view.busy = true;
-    button.disabled = true;
-
-    try {
-      var sessionId = await ensureSession();
-      var payload = setPayload(entry, sessionId, key, kgValue, repsValue, rirValue);
-
-      var log = await apiJSON('/api/v2/workoutlog/', { method: 'POST', body: payload });
-      view.sets[key] = { logId: log.id, kg: kgValue, reps: repsValue, rir: rirValue };
-      trackEntryTimer(entry);
-      persistWorkout();
-      setRowDone(row, inputs, button, true);
-      updateProgress();
-      if (prescription.rest) startRest(prescription.rest);
-    } catch (err) {
-      handleError(err);
-    } finally {
-      if (view) view.busy = false;
-      button.disabled = false;
+    if (current && current.deleted) {
+      // Marcar de novo uma entrada com tombstone ressuscita o mesmo UUID:
+      // o sync vira PATCH (se já existia no servidor) ou POST pendente.
+      current.deleted = false;
+      current.kg = kgValue;
+      current.reps = repsValue;
+      current.rir = rirValue;
+      current.revision = nextRevision();
+    } else {
+      view.sets[key] = {
+        id: uuid(),
+        slotEntry: entry.id,
+        exerciseId: entry.exerciseId,
+        repUnit: entry.repUnit || 1,
+        name: entry.name,
+        kg: kgValue,
+        reps: repsValue,
+        rir: rirValue,
+        target: {
+          reps: prescription.reps,
+          rir: prescription.rir != null ? prescription.rir : entry.targetRir,
+          rest: prescription.rest || 0
+        },
+        revision: nextRevision(),
+        syncedRevision: 0,
+        serverKnown: false,
+        deleted: false
+      };
     }
+
+    trackEntryTimer(entry);
+    persistWorkout();
+    setRowDone(row, inputs, button, true);
+    updateProgress();
+    if (prescription.rest) startRest(prescription.rest);
+    queueSync(view.draftKey);
   }
 
+  // Estado visível do cardio: ignora tombstones (minutos/distância apagados
+  // localmente continuam no rascunho até o servidor confirmar o DELETE).
   function cardioState(saved) {
-    if (!saved) return null;
-    if (saved.minutes || saved.distance) return saved;
-    if (!saved.logId) return null;
-    return { minutes: { logId: saved.logId, value: saved.reps }, distance: null };
+    if (!saved || (!saved.minutes && !saved.distance)) return null;
+    var minutes = saved.minutes && !saved.minutes.deleted ? saved.minutes : null;
+    var distance = saved.distance && !saved.distance.deleted ? saved.distance : null;
+    if (!minutes && !distance) return null;
+    return { minutes: minutes, distance: distance };
   }
 
   function setCardioDone(card, inputs, button, done) {
@@ -2095,9 +2482,7 @@
 
   function buildCardio(entry) {
     var key = entry.id + ':0';
-    var raw = view.sets[key];
-    var saved = cardioState(raw);
-    if (saved && saved !== raw) view.sets[key] = saved;
+    var saved = cardioState(view.sets[key]);
 
     var card = el('div', 'cardio' + (saved ? ' done' : ''));
     card.appendChild(el('p', 'cardio-title', entry.name));
@@ -2142,23 +2527,6 @@
     return card;
   }
 
-  function cardioRowPayload(entry, sessionId, unit, value, target) {
-    var payload = {
-      date: localDateISO(),
-      session: sessionId,
-      routine: view.routine.id,
-      iteration: view && view.iteration ? view.iteration : 1,
-      slot_entry: entry.id,
-      exercise: entry.exerciseId,
-      repetitions_unit: unit,
-      repetitions: value,
-      rest: 0,
-      rest_target: 0
-    };
-    if (target != null) payload.repetitions_target = target;
-    return payload;
-  }
-
   function cardioUnit(which) {
     return which === 'minutes' ? 4 : 6;
   }
@@ -2167,7 +2535,23 @@
     return which === 'minutes' ? t('cardio.time') : t('cardio.distanceWord');
   }
 
-  async function updateCardioLog(entry, key, inputs, which) {
+  function newCardioPart(entry, which, value) {
+    return {
+      id: uuid(),
+      slotEntry: entry.id,
+      exerciseId: entry.exerciseId,
+      unit: cardioUnit(which),
+      name: entry.name,
+      value: value,
+      target: which === 'minutes' ? (entry.targetReps != null ? entry.targetReps : 10) : null,
+      revision: nextRevision(),
+      syncedRevision: 0,
+      serverKnown: false,
+      deleted: false
+    };
+  }
+
+  function updateCardioLog(entry, key, inputs, which) {
     if (!view) return;
     var saved = cardioState(view.sets[key]);
     if (!saved) return;
@@ -2185,86 +2569,63 @@
     var part = saved[which];
     var previous = part && part.value != null ? Number(part.value) : null;
     if (!part && value == null) return;
-    if (part && !part.dirty && previous === value) return;
+    if (part && previous === value) return;
 
     if (part) {
-      part.value = value;
-    } else {
-      saved[which] = { logId: null, value: value };
-    }
-    persistWorkout();
-
-    var label = cardioLabel(which);
-
-    try {
-      var pending = saved[which];
-      if (pending.logId) {
-        if (value == null) {
-          var res = await api('/api/v2/workoutlog/' + pending.logId + '/', { method: 'DELETE' });
-          if (!res.ok && res.status !== 404) throw new Error(t('cardio.removePart', { part: label }));
-          if (!view || view.sets[key] !== saved) return;
-          saved[which] = null;
-          if (!saved.minutes && !saved.distance) delete view.sets[key];
+      if (value == null) {
+        if (part.serverKnown) {
+          part.deleted = true;
+          part.revision = nextRevision();
         } else {
-          await patchLog(pending.logId, { repetitions: value });
-          if (!view || view.sets[key] !== saved) return;
-          delete saved[which].dirty;
+          view.sets[key][which] = null;
+          if (!view.sets[key].minutes && !view.sets[key].distance) delete view.sets[key];
         }
-      } else if (value != null) {
-        var sessionId = await ensureSession();
-        var target = which === 'minutes'
-          ? (entry.targetReps != null ? entry.targetReps : 10)
-          : null;
-        var log = await apiJSON('/api/v2/workoutlog/', {
-          method: 'POST',
-          body: cardioRowPayload(entry, sessionId, cardioUnit(which), value, target)
-        });
-        if (!view || view.sets[key] !== saved) return;
-        saved[which] = { logId: log.id, value: value };
       } else {
-        return;
+        part.value = value;
+        part.revision = nextRevision();
       }
-
-      persistWorkout();
-      updateProgress();
-      toast(value == null ? t('cardio.distanceRemoved')
-        : (which === 'minutes' ? t('cardio.timeUpdated') : t('cardio.distanceUpdated')));
-    } catch (err) {
-      if (!view || view.sets[key] !== saved) return;
-      if (saved[which]) saved[which].dirty = true;
-      persistWorkout();
-      handleError(err);
+    } else {
+      var state = view.sets[key] || (view.sets[key] = { minutes: null, distance: null });
+      var tomb = state[which];
+      if (tomb && tomb.deleted) {
+        tomb.deleted = false;
+        tomb.value = value;
+        tomb.revision = nextRevision();
+      } else {
+        state[which] = newCardioPart(entry, which, value);
+      }
     }
+
+    persistWorkout();
+    updateProgress();
+    queueSync(view.draftKey);
+    toast(value == null ? t('cardio.distanceRemoved')
+      : (which === 'minutes' ? t('cardio.timeUpdated') : t('cardio.distanceUpdated')));
   }
 
-  async function toggleCardio(entry, key, card, inputs, button) {
+  function toggleCardio(entry, key, card, inputs, button) {
     if (!view || view.busy) return;
     var current = cardioState(view.sets[key]);
 
     if (current) {
       if (!confirm(t('cardio.removeConfirm'))) return;
-      view.busy = true;
-      button.disabled = true;
-      try {
-        var ids = [];
-        if (current.minutes && current.minutes.logId) ids.push(current.minutes.logId);
-        if (current.distance && current.distance.logId) ids.push(current.distance.logId);
-        await Promise.all(ids.map(function (logId) {
-          return api('/api/v2/workoutlog/' + logId + '/', { method: 'DELETE' }).then(function (res) {
-            if (!res.ok && res.status !== 404) throw new Error(t('cardio.removeError'));
-          });
-        }));
-        delete view.sets[key];
-        persistWorkout();
-        setCardioDone(card, inputs, button, false);
-        updateProgress();
-        toast(t('cardio.removed'));
-      } catch (err) {
-        handleError(err);
-      } finally {
-        if (view) view.busy = false;
-        button.disabled = false;
-      }
+      var state = view.sets[key];
+      ['minutes', 'distance'].forEach(function (which) {
+        var part = state[which];
+        if (!part || part.deleted) return;
+        if (part.serverKnown) {
+          part.deleted = true;
+          part.revision = nextRevision();
+        } else {
+          state[which] = null;
+        }
+      });
+      if (!state.minutes && !state.distance) delete view.sets[key];
+      persistWorkout();
+      setCardioDone(card, inputs, button, false);
+      updateProgress();
+      toast(t('cardio.removed'));
+      queueSync(view.draftKey);
       return;
     }
 
@@ -2279,82 +2640,44 @@
       return;
     }
 
-    view.busy = true;
-    button.disabled = true;
-
-    var state = { minutes: null, distance: null };
-
-    try {
-      var sessionId = await ensureSession();
-
-      if (minutes != null) {
-        var minutesPayload = cardioRowPayload(entry, sessionId, 4, minutes,
-          entry.targetReps != null ? entry.targetReps : 10);
-        var minutesLog = await apiJSON('/api/v2/workoutlog/', { method: 'POST', body: minutesPayload });
-        state.minutes = { logId: minutesLog.id, value: minutes };
+    var draft = view.sets[key] || (view.sets[key] = { minutes: null, distance: null });
+    if (minutes != null) {
+      if (draft.minutes) {
+        draft.minutes.deleted = false;
+        draft.minutes.value = minutes;
+        draft.minutes.revision = nextRevision();
+      } else {
+        draft.minutes = newCardioPart(entry, 'minutes', minutes);
       }
-
-      if (distance != null) {
-        try {
-          var distancePayload = cardioRowPayload(entry, sessionId, 6, distance, null);
-          var distanceLog = await apiJSON('/api/v2/workoutlog/', { method: 'POST', body: distancePayload });
-          state.distance = { logId: distanceLog.id, value: distance };
-        } catch (err) {
-          if (!state.minutes) throw err;
-          view.sets[key] = state;
-          persistWorkout();
-          setCardioDone(card, inputs, button, true);
-          updateProgress();
-          handleError(err);
-          return;
-        }
-      }
-
-      view.sets[key] = state;
-      persistWorkout();
-      setCardioDone(card, inputs, button, true);
-      updateProgress();
-      toast(t('cardio.registered'));
-    } catch (err) {
-      handleError(err);
-    } finally {
-      if (view) view.busy = false;
-      button.disabled = false;
     }
-  }
+    if (distance != null) {
+      if (draft.distance) {
+        draft.distance.deleted = false;
+        draft.distance.value = distance;
+        draft.distance.revision = nextRevision();
+      } else {
+        draft.distance = newCardioPart(entry, 'distance', distance);
+      }
+    }
 
-  async function ensureSession() {
-    if (!view) throw new Error(t('workout.closed'));
-    if (view.sessionId) return view.sessionId;
-
-    var payload = {
-      routine: view.routine.id,
-      datetime_start: new Date(view.startedAt || Date.now()).toISOString()
-    };
-    if (view.dayId) payload.day = view.dayId;
-
-    var session = await apiJSON('/api/v2/workoutsession/', { method: 'POST', body: payload });
-    view.sessionId = session.id;
     persistWorkout();
-    return session.id;
+    setCardioDone(card, inputs, button, true);
+    updateProgress();
+    toast(t('cardio.registered'));
+    queueSync(view.draftKey);
   }
 
-  function persistWorkout() {
-    if (!view) return;
-    writeJSON(LS_WORKOUT + view.routine.id, {
-      sessionId: view.sessionId,
-      startedAt: view.startedAt,
-      iteration: view.iteration,
-      date: view.date,
-      sets: view.sets,
-      exTimes: view.exTimes
+  function liveSetCount() {
+    var count = 0;
+    eachDraftEntry(view, function (entry) {
+      if (!entry.deleted) count += 1;
     });
+    return count;
   }
 
   function leaveWorkout() {
     if (view) {
-      var count = Object.keys(view.sets).length;
-      if (count && !confirm(t('leave.confirm'))) {
+      if (liveSetCount() && !confirm(t('leave.confirm'))) {
         return;
       }
     }
@@ -2366,6 +2689,31 @@
     $('#workout-tools').hidden = true;
     show('screen-routines');
     renderRoutines();
+  }
+
+  function pendingLabels(workout) {
+    var labels = [];
+    workout.blocks.forEach(function (block) {
+      block.entries.forEach(function (entry) {
+        if (block.kind === 'cardio') {
+          var state = workout.sets[entry.id + ':0'];
+          ['minutes', 'distance'].forEach(function (which) {
+            var part = state && state[which];
+            if (part && entryIsPending(part)) {
+              labels.push(t('summary.part', { name: entry.name, part: cardioLabel(which) }));
+            }
+          });
+          return;
+        }
+        for (var i = 0; i < entry.setCount; i++) {
+          var item = workout.sets[entry.id + ':' + i];
+          if (item && entryIsPending(item)) {
+            labels.push(t('summary.setPart', { name: entry.name, n: i + 1 }));
+          }
+        }
+      });
+    });
+    return labels;
   }
 
   async function finishWorkout() {
@@ -2382,98 +2730,82 @@
     releaseWakeLock();
 
     var finished = view;
-    var pending = [];
-
     $('#btn-finish').disabled = true;
 
-    try {
-      pending = await reconcileWorkout(finished);
-    } catch (err) {
-      handleError(err);
-    }
+    finished.closePending = true;
+    await persistWorkout();
+
+    // Drena a fila deste rascunho: sessão, registros e só depois o
+    // datetime_end. Se sobrar pendência, o rascunho fica guardado e a
+    // sessão segue aberta no servidor para uma nova tentativa depois.
+    await drainSync(finished.draftKey);
     if (!view) {
       $('#btn-finish').disabled = false;
       return;
     }
 
     var volume = 0;
-    Object.keys(finished.sets).forEach(function (key) {
-      var item = finished.sets[key];
-      var kg = Number(item.kg) || 0;
-      var reps = Number(item.reps) || 0;
-      volume += kg * reps;
+    eachDraftEntry(finished, function (entry) {
+      if (entry.deleted || entry.unit) return;
+      volume += (Number(entry.kg) || 0) * (Number(entry.reps) || 0);
     });
     var duration = Date.now() - (finished.startedAt || Date.now());
 
-    try {
-      if (finished.sessionId) {
-        await apiJSON('/api/v2/workoutsession/' + finished.sessionId + '/', {
-          method: 'PATCH',
-          body: { datetime_end: new Date().toISOString() }
-        });
+    var pending = pendingLabels(finished);
+    var closeMissing = !!(finished.closePending && finished.sessionId && finished.sessionKnown);
+    if (!pending.length && closeMissing) pending.push(t('summary.sessionEnd'));
+
+    if (!pending.length && !closeMissing) {
+      if (storageOk) {
+        try {
+          await TreinoDB.deleteDraft(finished.draftKey);
+          notifyDraftChange(finished.draftKey, finished.ownerKey);
+        } catch (err) {
+          showStorageError(err);
+        }
       }
-    } catch (err) {
-      handleError(err);
-      if (!view) {
-        $('#btn-finish').disabled = false;
-        return;
-      }
-      pending.push(t('summary.sessionEnd'));
+      removeDraftFromCache(finished.routine.id);
+    } else {
+      updateDraftsCache(draftFromView(finished));
     }
 
-    localStorage.removeItem(LS_WORKOUT + finished.routine.id);
+    var setCount = 0;
+    eachDraftEntry(finished, function (entry) {
+      if (!entry.deleted) setCount += 1;
+    });
+
     view = null;
     showSummary(finished.routine, {
-      sets: Object.keys(finished.sets).length,
+      sets: setCount,
       volume: volume,
       duration: duration,
       pending: pending
     });
+    updateSyncStatus();
     $('#btn-finish').disabled = false;
   }
 
   // ---------- cancelar treino ----------
 
-  function collectSessionLogIds(workout) {
+  function serverLogIds(workout) {
     var ids = [];
     var seen = new Set();
-    function add(id) {
-      if (id == null) return;
-      var key = String(id);
-      if (seen.has(key)) return;
-      seen.add(key);
-      ids.push(id);
-    }
-    if (!workout) return ids;
-    Object.keys(workout.sets || {}).forEach(function (key) {
-      var item = workout.sets[key];
-      if (!item) return;
-      add(item.logId);
-      if (item.minutes) add(item.minutes.logId);
-      if (item.distance) add(item.distance.logId);
+    eachDraftEntry(workout, function (entry) {
+      if (entry.serverKnown && !seen.has(String(entry.id))) {
+        seen.add(String(entry.id));
+        ids.push(entry.id);
+      }
     });
     return ids;
   }
 
-  async function deleteQuietly(path, label) {
-    try {
-      var res = await api(path, { method: 'DELETE' });
-      if (!res.ok && res.status !== 404) {
-        console.warn('Cancelamento: falha ao apagar ' + label + ' (HTTP ' + res.status + ').');
-      }
-    } catch (err) {
-      console.warn('Cancelamento: falha ao apagar ' + label + '.', err);
-    }
-  }
-
-  async function discardWorkout(workout) {
-    var ids = collectSessionLogIds(workout);
-    await Promise.all(ids.map(function (id) {
-      return deleteQuietly('/api/v2/workoutlog/' + id + '/', 'registro ' + id);
+  // Rascunhos antigos (migrados) sem sessão no servidor: apaga um a um.
+  async function discardLegacyLogs(workout) {
+    var ids = serverLogIds(workout);
+    await Promise.all(ids.map(async function (id) {
+      var res = await api('/api/v2/workoutlog/' + id + '/', { method: 'DELETE' });
+      if (!res.ok && res.status !== 404) throw new Error(t('cancel.error'));
     }));
-    if (workout && workout.sessionId) {
-      await deleteQuietly('/api/v2/workoutsession/' + workout.sessionId + '/', 'sessão ' + workout.sessionId);
-    }
   }
 
   function openCancelSheet() {
@@ -2500,15 +2832,44 @@
     releaseWakeLock();
 
     try {
-      await discardWorkout(workout);
+      // Espera uma sincronização em andamento assentar antes de apagar.
+      await settleSync(workout.draftKey);
+
+      if (workout.sessionId) {
+        // Um único DELETE: o wger apaga os logs da sessão em cascata.
+        var res = await api('/api/v2/workoutsession/' + workout.sessionId + '/', { method: 'DELETE' });
+        if (!res.ok && res.status !== 404) throw new Error(t('cancel.error'));
+      } else {
+        await discardLegacyLogs(workout);
+      }
     } catch (err) {
-      console.warn('Cancelamento: falha ao apagar a sessão.', err);
+      console.warn('Cancelamento falhou.', err);
+      if (err instanceof AuthError) {
+        handleError(err);
+        return;
+      }
+      toast(t('cancel.error'));
+      if (view === workout) {
+        workout.busy = false;
+        confirmBtn.disabled = false;
+        startWorkoutClock();
+        requestWakeLock();
+      }
+      return;
     }
 
-    try {
-      localStorage.removeItem(LS_WORKOUT + workout.routine.id);
-    } catch (err) {
-      console.warn('Cancelamento: falha ao limpar o rascunho local.', err);
+    if (storageOk) {
+      try {
+        await TreinoDB.deleteDraft(workout.draftKey);
+        notifyDraftChange(workout.draftKey, workout.ownerKey);
+      } catch (err) {
+        showStorageError(err);
+      }
+    }
+    removeDraftFromCache(workout.routine.id);
+    if (syncRuns[workout.draftKey]) {
+      clearTimeout(syncRuns[workout.draftKey].timer);
+      delete syncRuns[workout.draftKey];
     }
 
     view = null;
@@ -2517,117 +2878,487 @@
     $('#workout-progress').textContent = '';
     $('#btn-finish').disabled = true;
     confirmBtn.disabled = false;
+    updateSyncStatus();
     show('screen-routines');
     renderRoutines();
     toast(t('cancel.done'));
   }
 
-  // ---------- consolidação antes de encerrar ----------
+  // ---------- sincronização (outbox sequencial por rascunho) ----------
 
-  async function reconcileWorkout(workout) {
-    var pending = [];
+  var syncRuns = {}; // draftKey -> { running, queued, failures, timer, error }
 
-    for (var b = 0; b < workout.blocks.length; b++) {
-      var block = workout.blocks[b];
-      for (var e = 0; e < block.entries.length; e++) {
-        var entry = block.entries[e];
-        if (block.kind === 'cardio') {
-          await reconcileCardio(workout, entry, pending);
-        } else {
-          for (var i = 0; i < entry.setCount; i++) {
-            await reconcileSet(workout, entry, entry.id + ':' + i, pending);
-          }
+  function syncStateFor(key) {
+    if (!syncRuns[key]) {
+      syncRuns[key] = { running: null, queued: false, failures: 0, timer: null, error: null };
+    }
+    return syncRuns[key];
+  }
+
+  function isNetworkError(err) {
+    return err instanceof TypeError;
+  }
+
+  function queueSync(key) {
+    if (!key || !storageOk || !auth) return Promise.resolve();
+    var st = syncStateFor(key);
+    if (st.running) {
+      st.queued = true;
+      updateSyncStatus();
+      return st.running;
+    }
+    clearTimeout(st.timer);
+    st.timer = null;
+    var run = syncLoop(key, st).then(function () {
+      st.running = null;
+      updateSyncStatus();
+    }, function (err) {
+      st.running = null;
+      updateSyncStatus();
+      if (err instanceof AuthError) handleError(err);
+      else console.error('Sincronização abortada:', err);
+    });
+    st.running = run;
+    updateSyncStatus();
+    return run;
+  }
+
+  async function syncLoop(key, st) {
+    do {
+      st.queued = false;
+      await syncPass(key, st);
+    } while (st.queued);
+  }
+
+  // Uma passada por rascunho; navigator.locks (quando existe) impede que
+  // duas abas sincronizem o mesmo rascunho ao mesmo tempo.
+  async function syncPass(key, st) {
+    st.error = null;
+    if (navigator.locks && typeof navigator.locks.request === 'function') {
+      var ran = false;
+      try {
+        await navigator.locks.request('treino.sync.' + key, { ifAvailable: true }, async function (lock) {
+          if (!lock) return; // outra aba está sincronizando este rascunho
+          ran = true;
+          await syncPassBody(key, st);
+        });
+      } catch (err) {
+        if (ran) throw err;
+        await syncPassBody(key, st); // locks falhou: segue sem trava
+      }
+      return;
+    }
+    await syncPassBody(key, st);
+  }
+
+  async function syncPassBody(key, st) {
+    var draft = await TreinoDB.getDraft(key);
+    if (!draft) return;
+
+    // 1) sessão antes dos registros
+    if (draft.sessionId && !draft.sessionKnown) {
+      try {
+        await createSessionOnServer(draft);
+        await ackDraft(key, function (target) { target.sessionKnown = true; });
+        draft.sessionKnown = true;
+      } catch (err) {
+        if (err instanceof AuthError) throw err;
+        st.error = err;
+        scheduleRetry(key, st);
+        return; // sem sessão não adianta tentar os registros
+      }
+    }
+
+    // 2) registros, um de cada vez, na ordem do rascunho
+    var refs = [];
+    eachDraftEntry(draft, function (entry, entryKey, part) {
+      refs.push({ key: entryKey, part: part, entry: entry });
+    });
+
+    for (var i = 0; i < refs.length; i++) {
+      var ref = refs[i];
+      var entry = ref.entry;
+      var kind = ref.part ? 'cardio' : 'set';
+
+      if (entry.deleted) {
+        if (!entry.serverKnown) {
+          await ackEntryRemoved(key, ref, entry.revision);
+          continue;
+        }
+        try {
+          await deleteLogRequest(entry.id);
+          await ackEntryRemoved(key, ref, entry.revision);
+        } catch (err) {
+          if (err instanceof AuthError) throw err;
+          st.error = err;
+          if (isNetworkError(err)) { scheduleRetry(key, st); return; }
+        }
+        continue;
+      }
+
+      if (!entry.serverKnown) {
+        var rev = entry.revision;
+        try {
+          await createLogOnServer(draft, kind, entry);
+          await ackEntry(key, ref, rev, function (target) {
+            target.serverKnown = true;
+            if (target.syncedRevision < rev) target.syncedRevision = rev;
+          });
+        } catch (err) {
+          if (err instanceof AuthError) throw err;
+          st.error = err;
+          if (isNetworkError(err)) { scheduleRetry(key, st); return; }
+        }
+        continue;
+      }
+
+      if (entry.syncedRevision < entry.revision) {
+        var rev2 = entry.revision;
+        try {
+          await patchLogOnServer(draft, kind, entry);
+          await ackEntry(key, ref, rev2, function (target) {
+            if (target.syncedRevision < rev2) target.syncedRevision = rev2;
+          });
+        } catch (err) {
+          if (err instanceof AuthError) throw err;
+          st.error = err;
+          if (isNetworkError(err)) { scheduleRetry(key, st); return; }
         }
       }
     }
 
-    persistWorkout();
-    return pending;
+    // 3) datetime_end só depois de todos os registros sincronizados — e só
+    // se o fechamento continua pedido (reabrir o treino limpa closePending).
+    if (draft.closePending && draft.sessionId && draft.sessionKnown) {
+      var fresh = await TreinoDB.getDraft(key);
+      if (fresh && fresh.closePending && !draftHasPendingEntries(fresh)) {
+        try {
+          await apiJSON('/api/v2/workoutsession/' + draft.sessionId + '/', {
+            method: 'PATCH',
+            body: { datetime_end: new Date().toISOString() }
+          });
+          await ackDraft(key, function (target) { target.closePending = false; });
+          // datetime_end encerra o treino: sem mais pendências, o rascunho
+          // cumpriu seu papel e pode sair do aparelho.
+          var done = await TreinoDB.getDraft(key);
+          if (done && !draftHasPendingEntries(done)) {
+            await TreinoDB.deleteDraft(key);
+            removeDraftFromCache(done.routineId);
+            notifyDraftChange(key, done.ownerKey);
+          }
+        } catch (err) {
+          if (err instanceof AuthError) throw err;
+          st.error = err;
+          scheduleRetry(key, st);
+          return;
+        }
+      }
+    }
+
+    if (st.error) scheduleRetry(key, st);
+    else st.failures = 0;
   }
 
-  async function reconcileSet(workout, entry, key, pending) {
-    var saved = workout.sets[key];
-    if (!saved) return;
-    var label = t('summary.setPart', { name: entry.name, n: Number(key.split(':')[1]) + 1 });
-    var prescription = entryPrescription(entry, Number(key.split(':')[1]) || 0);
+  function scheduleRetry(key, st) {
+    st = st || syncStateFor(key);
+    st.failures += 1;
+    var delay = Math.min(60000, 4000 * Math.pow(2, st.failures - 1));
+    clearTimeout(st.timer);
+    st.timer = setTimeout(function () { queueSync(key); }, delay);
+  }
 
+  function drainSync(key) {
+    return queueSync(key);
+  }
+
+  function settleSync(key) {
+    var st = syncRuns[key];
+    if (!st) return Promise.resolve();
+    clearTimeout(st.timer);
+    st.timer = null;
+    return st.running || Promise.resolve();
+  }
+
+  // Retenta rascunhos com pendências (abertura do app, volta de conexão,
+  // pageshow/BFCache, retorno de visibilidade).
+  function resumePendingSyncs() {
+    if (!storageOk || !auth) return;
+    TreinoDB.listDrafts(ownerKey()).then(function (drafts) {
+      drafts.forEach(function (draft) {
+        if (draft && draftHasPendingWork(draft)) queueSync(draft.key);
+      });
+    }).catch(function (err) {
+      console.warn('Não foi possível varrer os rascunhos.', err);
+    });
+  }
+
+  // ---------- confirmações: relê o rascunho e aplica só o delta ----------
+
+  async function ackDraft(key, mutate) {
+    if (!storageOk) return;
     try {
-      if (!saved.logId) {
-        var sessionId = await ensureSession();
-        var log = await apiJSON('/api/v2/workoutlog/', {
-          method: 'POST',
-          body: setPayload(entry, sessionId, key, saved.kg, saved.reps, saved.rir)
-        });
-        saved.logId = log.id;
-        delete saved.dirty;
+      var draft = await TreinoDB.getDraft(key);
+      if (!draft) return;
+      mutate(draft);
+      await TreinoDB.putDraft(key, draft);
+      notifyDraftChange(key, draft.ownerKey);
+      updateDraftsCache(draft);
+      if (view && view.draftKey === key) mutate(view);
+    } catch (err) {
+      showStorageError(err);
+    }
+  }
+
+  function findDraftEntry(draft, ref) {
+    var item = draft.sets ? draft.sets[ref.key] : null;
+    if (!item) return null;
+    return ref.part ? (item[ref.part] || null) : item;
+  }
+
+  async function ackEntry(key, ref, rev, mutate) {
+    if (!storageOk) return;
+    try {
+      var draft = await TreinoDB.getDraft(key);
+      if (!draft) return;
+      var entry = findDraftEntry(draft, ref);
+      if (entry) {
+        mutate(entry);
+        await TreinoDB.putDraft(key, draft);
+        notifyDraftChange(key, draft.ownerKey);
+        updateDraftsCache(draft);
+      }
+      if (view && view.draftKey === key) {
+        var live = findDraftEntry(view, ref);
+        if (live) mutate(live);
+      }
+    } catch (err) {
+      showStorageError(err);
+    }
+  }
+
+  // Remove um tombstone confirmado, mas só se a entrada não mudou desde a
+  // leitura da passada (ressuscitar marca deleted=false e sobe a revisão).
+  async function ackEntryRemoved(key, ref, rev) {
+    if (!storageOk) return;
+    try {
+      var draft = await TreinoDB.getDraft(key);
+      if (!draft) return;
+      var removed = false;
+      var item = draft.sets ? draft.sets[ref.key] : null;
+      if (ref.part) {
+        var part = item && item[ref.part];
+        if (part && part.deleted && part.revision === rev) {
+          item[ref.part] = null;
+          removed = true;
+          if (!item.minutes && !item.distance) delete draft.sets[ref.key];
+        }
+      } else if (item && item.deleted && item.revision === rev) {
+        delete draft.sets[ref.key];
+        removed = true;
+      }
+      if (removed) {
+        await TreinoDB.putDraft(key, draft);
+        notifyDraftChange(key, draft.ownerKey);
+        updateDraftsCache(draft);
+      }
+      if (removed && view && view.draftKey === key) {
+        var vitem = view.sets[ref.key];
+        if (ref.part) {
+          if (vitem) {
+            vitem[ref.part] = null;
+            if (!vitem.minutes && !vitem.distance) delete view.sets[ref.key];
+          }
+        } else {
+          delete view.sets[ref.key];
+        }
+      }
+    } catch (err) {
+      showStorageError(err);
+    }
+  }
+
+  // ---------- payloads e operações no servidor ----------
+
+  function setLogPayload(draft, entry) {
+    var target = entry.target || {};
+    var payload = {
+      date: draft.date || localDateISO(),
+      session: draft.sessionId,
+      routine: draft.routineId,
+      iteration: draft.iteration || 1,
+      slot_entry: entry.slotEntry,
+      exercise: entry.exerciseId,
+      repetitions_unit: entry.repUnit || 1,
+      repetitions: entry.reps
+    };
+    if (target.reps != null) payload.repetitions_target = target.reps;
+    if (entry.kg != null) {
+      payload.weight = entry.kg;
+      payload.weight_unit = 1;
+    }
+    if (entry.rir != null) {
+      payload.rir = entry.rir;
+      if (target.rir != null) payload.rir_target = target.rir;
+    }
+    if (target.rest) {
+      payload.rest = target.rest;
+      payload.rest_target = target.rest;
+    }
+    return payload;
+  }
+
+  function setLogPatchBody(entry) {
+    var body = { repetitions: entry.reps };
+    if (entry.kg != null) {
+      body.weight = entry.kg;
+      body.weight_unit = 1;
+    }
+    if (entry.rir != null) {
+      body.rir = entry.rir;
+      if (entry.target && entry.target.rir != null) body.rir_target = entry.target.rir;
+    }
+    return body;
+  }
+
+  function cardioPayload(draft, part) {
+    var payload = {
+      date: draft.date || localDateISO(),
+      session: draft.sessionId,
+      routine: draft.routineId,
+      iteration: draft.iteration || 1,
+      slot_entry: part.slotEntry,
+      exercise: part.exerciseId,
+      repetitions_unit: part.unit,
+      repetitions: part.value,
+      rest: 0,
+      rest_target: 0
+    };
+    if (part.target != null) payload.repetitions_target = part.target;
+    return payload;
+  }
+
+  async function getLog(id) {
+    try {
+      return await apiJSON('/api/v2/workoutlog/' + id + '/');
+    } catch (err) {
+      if (err && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  async function getSession(id) {
+    try {
+      return await apiJSON('/api/v2/workoutsession/' + id + '/');
+    } catch (err) {
+      if (err && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  async function deleteLogRequest(id) {
+    var res = await api('/api/v2/workoutlog/' + id + '/', { method: 'DELETE' });
+    if (!res.ok && res.status !== 404) {
+      var err = new Error(t('error.status', { status: res.status }));
+      err.status = res.status;
+      throw err;
+    }
+  }
+
+  async function createSessionOnServer(draft) {
+    var payload = {
+      id: draft.sessionId,
+      routine: draft.routineId,
+      datetime_start: new Date(draft.startedAt || Date.now()).toISOString()
+    };
+    if (draft.dayId) payload.day = draft.dayId;
+    try {
+      await apiJSON('/api/v2/workoutsession/', { method: 'POST', body: payload });
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      // Qualquer falha ambígua (duplicado, 5xx, resposta perdida após
+      // gravar): lê de volta pelo UUID antes de concluir que falhou —
+      // nunca cria sessão duplicada.
+      var existing = await getSession(draft.sessionId).catch(function () { return null; });
+      if (existing) return;
+      throw err;
+    }
+  }
+
+  async function createLogOnServer(draft, kind, entry) {
+    var body = kind === 'cardio' ? cardioPayload(draft, entry) : setLogPayload(draft, entry);
+    body.id = entry.id;
+    try {
+      await apiJSON('/api/v2/workoutlog/', { method: 'POST', body: body });
+    } catch (err) {
+      if (err instanceof AuthError) throw err;
+      // Falha ambígua (duplicado, 5xx, commit sem resposta): lê o UUID de
+      // volta e converge o estado atual com PATCH em vez de criar de novo.
+      var existing = await getLog(entry.id).catch(function () { return null; });
+      if (existing) {
+        await patchLogOnServer(draft, kind, entry);
         return;
       }
-      if (!saved.dirty) return;
-
-      var body = { repetitions: saved.reps };
-      if (saved.kg != null) {
-        body.weight = saved.kg;
-        body.weight_unit = 1;
-      }
-      if (saved.rir != null) {
-        body.rir = saved.rir;
-        var rirTarget = prescription.rir != null ? prescription.rir : entry.targetRir;
-        if (rirTarget != null) body.rir_target = rirTarget;
-      }
-      await apiJSON('/api/v2/workoutlog/' + saved.logId + '/', { method: 'PATCH', body: body });
-      delete saved.dirty;
-    } catch (err) {
-      console.error(err);
-      pending.push(label);
+      throw err;
     }
   }
 
-  async function reconcileCardio(workout, entry, pending) {
-    var saved = workout.sets[entry.id + ':0'];
-    if (!saved) return;
-
-    var parts = ['minutes', 'distance'];
-    for (var i = 0; i < parts.length; i++) {
-      var which = parts[i];
-      var part = saved[which];
-      if (!part) continue;
-      if (part.logId && !part.dirty) continue;
-      if (!part.logId && part.value == null) continue;
-
-      var label = t('summary.part', { name: entry.name, part: cardioLabel(which) });
-
-      try {
-        if (part.logId) {
-          if (part.value == null) {
-            var res = await api('/api/v2/workoutlog/' + part.logId + '/', { method: 'DELETE' });
-            if (!res.ok && res.status !== 404) throw new Error(t('cardio.removePart', { part: cardioLabel(which) }));
-            saved[which] = null;
-          } else {
-            await apiJSON('/api/v2/workoutlog/' + part.logId + '/', {
-              method: 'PATCH',
-              body: { repetitions: part.value }
-            });
-            delete part.dirty;
-          }
-        } else {
-          var sessionId = await ensureSession();
-          var target = which === 'minutes'
-            ? (entry.targetReps != null ? entry.targetReps : 10)
-            : null;
-          var log = await apiJSON('/api/v2/workoutlog/', {
-            method: 'POST',
-            body: cardioRowPayload(entry, sessionId, cardioUnit(which), part.value, target)
-          });
-          part.logId = log.id;
-          delete part.dirty;
-        }
-      } catch (err) {
-        console.error(err);
-        pending.push(label);
+  // PATCH sempre com o estado atual completo: repetição e coalescência de
+  // edições rápidas são seguras; 404 recria com o mesmo UUID.
+  async function patchLogOnServer(draft, kind, entry) {
+    var body = kind === 'cardio' ? { repetitions: entry.value } : setLogPatchBody(entry);
+    try {
+      await apiJSON('/api/v2/workoutlog/' + entry.id + '/', { method: 'PATCH', body: body });
+    } catch (err) {
+      if (err && err.status === 404) {
+        await createLogOnServer(draft, kind, entry);
+        return;
       }
+      throw err;
     }
+  }
 
-    if (!saved.minutes && !saved.distance) delete workout.sets[entry.id + ':0'];
+  // ---------- indicador de sincronização ----------
+
+  function pendingCountFor(workout) {
+    var n = 0;
+    if (!workout) return 0;
+    if (workout.sessionId && !workout.sessionKnown) n += 1;
+    eachDraftEntry(workout, function (entry) {
+      if (entryIsPending(entry)) n += 1;
+    });
+    if (n === 0 && workout.closePending && workout.sessionId && workout.sessionKnown) n += 1;
+    return n;
+  }
+
+  function updateSyncStatus() {
+    var box = $('#sync-status');
+    if (!box) return;
+    if (!view) {
+      box.hidden = true;
+      return;
+    }
+    var st = syncStateFor(view.draftKey);
+    var running = !!st.running;
+    var failed = !!st.error && !running;
+    var pending = pendingCountFor(view);
+    box.hidden = false;
+    box.classList.remove('is-ok', 'is-pending', 'is-syncing', 'is-error');
+    var label;
+    if (running) {
+      box.classList.add('is-syncing');
+      label = t('sync.syncing');
+    } else if (failed) {
+      box.classList.add('is-error');
+      label = t('sync.error') + (pending ? ' · ' + t('sync.pending', { n: pending }) : '');
+    } else if (pending) {
+      box.classList.add('is-pending');
+      label = t('sync.pending', { n: pending });
+    } else {
+      box.classList.add('is-ok');
+      label = t('sync.synced');
+    }
+    $('#sync-label').textContent = label;
+    $('#sync-retry').hidden = !failed;
   }
 
   function showSummary(routine, stats) {
@@ -2900,6 +3631,57 @@
 
   // ---------- boot ----------
 
+  function initStorage() {
+    if (!window.TreinoDB) {
+      showStorageError(new Error('db.js não carregou'));
+      return Promise.resolve();
+    }
+    return TreinoDB.open().then(function () {
+      storageOk = true;
+      hideStorageError();
+      // Armazenamento durável é um pedido, nunca uma exigência.
+      if (navigator.storage && typeof navigator.storage.persist === 'function') {
+        navigator.storage.persist().catch(function () { /* sem garantia */ });
+      }
+    }).catch(function (err) {
+      storageOk = false;
+      showStorageError(err);
+    });
+  }
+
+  function onExternalDraft(msg) {
+    if (!msg || msg.tab === TAB_ID) return;
+    if (msg.ownerKey && msg.ownerKey !== ownerKey()) return;
+    loadDraftsCache().then(function () {
+      if (document.body.dataset.screen === 'screen-routines') renderRoutines();
+    });
+    if (view && msg.key === view.draftKey) {
+      reloadOpenDraft();
+    }
+  }
+
+  // Outra aba gravou o rascunho aberto: recarrega do IndexedDB em vez de
+  // continuar editando um estado velho por cima.
+  async function reloadOpenDraft() {
+    if (!view || !storageOk) return;
+    try {
+      var draft = await TreinoDB.getDraft(view.draftKey);
+      if (!draft || !view) return;
+      view.sets = draft.sets || {};
+      view.exTimes = draft.exTimes || {};
+      view.sessionKnown = !!draft.sessionKnown;
+      view.closePending = !!draft.closePending;
+      view.revision = draft.revision || view.revision;
+      renderWorkout();
+      updateProgress();
+      updateSyncStatus();
+      queueSync(view.draftKey);
+      toast(t('workout.stale'));
+    } catch (err) {
+      showStorageError(err);
+    }
+  }
+
   function init() {
     $('#login-form').addEventListener('submit', submitLogin);
     $('#btn-logout').addEventListener('click', logout);
@@ -2934,16 +3716,43 @@
     });
     $('#rest-add').addEventListener('click', function () { addRest(15); });
     $('#rest-skip').addEventListener('click', function () { stopRest(); });
+    $('#sync-retry').addEventListener('click', function () {
+      if (view) queueSync(view.draftKey);
+      else resumePendingSyncs();
+    });
 
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && view) {
-        requestWakeLock();
-        if (restState.endAt) renderRest();
+      if (document.visibilityState === 'visible') {
+        if (view) {
+          requestWakeLock();
+          if (restState.endAt) renderRest();
+          tickWorkoutClock();
+          queueSync(view.draftKey);
+        }
+        resumePendingSyncs();
       }
     });
 
-    window.addEventListener('online', function () { toast(t('online')); });
+    // pageshow cobre restauração do BFCache (iOS congela a página inteira).
+    window.addEventListener('pageshow', function () {
+      if (view) {
+        tickWorkoutClock();
+        if (restState.endAt) renderRest();
+        queueSync(view.draftKey);
+      }
+      resumePendingSyncs();
+    });
+
+    window.addEventListener('online', function () {
+      toast(t('online'));
+      if (view) queueSync(view.draftKey);
+      resumePendingSyncs();
+    });
     window.addEventListener('offline', function () { toast(t('offline')); });
+
+    if (broadcast) {
+      broadcast.addEventListener('message', function (event) { onExternalDraft(event.data); });
+    }
 
     applyTranslations();
 
@@ -2969,13 +3778,18 @@
       else if (wideQuery.addListener) wideQuery.addListener(onWideChange);
     }
 
-    if (auth && auth.access) {
-      enterApp();
-    } else {
-      show('screen-login');
-    }
+    // O IndexedDB inicializa sem bloquear o login: se falhar, o app segue
+    // com o aviso persistente de armazenamento indisponível.
+    storageReady = initStorage();
+    storageReady.then(function () {
+      if (auth && auth.access) {
+        enterApp();
+      } else {
+        show('screen-login');
+      }
 
-    registerServiceWorker();
+      registerServiceWorker();
+    });
   }
 
   init();

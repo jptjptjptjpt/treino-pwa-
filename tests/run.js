@@ -4,22 +4,31 @@
  * Requisitos: Node 18+ (fetch/WebSocket) e um Chromium/Chrome instalado.
  * Se o binário não estiver no PATH, aponte CHROMIUM=/caminho/do/chromium.
  *
- * Cada cenário abre uma aba nova (localStorage limpo) e usa um mock da API v2
- * em memória, então os ids dos registros são determinísticos. */
+ * Cada cenário abre uma aba nova com o storage zerado — localStorage e
+ * IndexedDB (Storage.clearDataForOrigin) — e usa um mock da API v2 em
+ * memória. Sessões e registros usam UUID gerado no cliente, então os ids são
+ * lidos do mock a cada cenário, nunca presumidos.
+ *
+ * O isolamento por usuário (ownerKey) continua valendo entre cenários. C26 é
+ * a exceção deliberada: abre uma aba relacionada que compartilha o storage da
+ * primeira para exercitar o BroadcastChannel entre abas. */
 
 const path = require('path');
 const fs = require('fs');
+const vm = require('vm');
 const {
   serveStatic,
   findChrome,
   tempProfile,
   startChrome,
   newSession,
+  newRelatedSession,
   closeSession,
   evaluate,
   waitFor,
   sleep,
-  makeChecker
+  makeChecker,
+  CDP
 } = require('./lib');
 const mock = require('./mock');
 
@@ -36,6 +45,19 @@ const AUTH = {
   session: 'session-token',
   user: { username: 'teste' }
 };
+
+/* Rascunhos vivem no IndexedDB, que a limpeza de storage da sessão não
+ * alcança. Um usuário por cenário muda o ownerKey e isola os rascunhos. */
+let sessionSeq = 0;
+
+function authFor(username) {
+  return {
+    access: AUTH.access,
+    refresh: AUTH.refresh,
+    session: AUTH.session,
+    user: { username: username || 'teste-' + (++sessionSeq) }
+  };
+}
 
 const { results, check } = makeChecker();
 
@@ -81,13 +103,25 @@ async function resetMock() {
   await fetch(API_BASE + '/__reset');
 }
 
-async function failNext(method, match, count, status) {
+async function failRequest(opts) {
   await fetch(API_BASE + '/__fail', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ method: method, match: match, count: count || 1, status: status || 500 })
+    body: JSON.stringify(opts)
   });
 }
+
+async function failNext(method, match, count, status) {
+  await failRequest({ method: method, match: match, count: count || 1, status: status || 500 });
+}
+
+async function mockState() {
+  const res = await fetch(API_BASE + '/__state');
+  return res.json();
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const isUuid = (value) => typeof value === 'string' && UUID_RE.test(value);
 
 const plainPath = (entry) => entry.path.split('?')[0];
 
@@ -102,7 +136,7 @@ async function openSession(opts) {
     appPort: APP_PORT,
     apiBase: API_BASE,
     isoDate: o.date || '2026-10-23',
-    auth: o.auth === false ? null : AUTH,
+    auth: o.auth === false ? null : authFor(o.user),
     lang: o.lang || null,
     extended: o.extended === undefined ? 'off' : o.extended
   });
@@ -369,7 +403,9 @@ async function reload(session, waitExpr) {
 }
 
 const postLogs = (list) => isPost(list, '/api/v2/workoutlog/');
-const patchLogs = (list) => isPatch(list, /^\/api\/v2\/workoutlog\/\d+\/$/);
+const LOG_PATH = /^\/api\/v2\/workoutlog\/[^/]+\/$/;
+const SESSION_PATH = /^\/api\/v2\/workoutsession\/[^/]+\/$/;
+const patchLogs = (list) => isPatch(list, LOG_PATH);
 
 async function waitPostLogs(n) {
   await until(async () => postLogs(await entries()).length >= n, 12000, n + ' POSTs de workoutlog');
@@ -382,6 +418,131 @@ async function waitPatchLogs(n) {
 async function lastPatchBody(index) {
   const list = patchLogs(await entries());
   return list[index] ? list[index].body : null;
+}
+
+/* Rascunhos do dono da aba (ownerKey calculado como no app). */
+async function drafts(session) {
+  return evaluate(session.cdp, `(async () => {
+    const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+    const owner = (new URLSearchParams(location.search).get('api') || location.origin)
+      .replace(/\\/+$/, '') + '::' + auth.user.username;
+    return await window.TreinoDB.listDrafts(owner);
+  })()`);
+}
+
+async function draftForRoutine(session, routineId) {
+  const list = await drafts(session);
+  return list.find((draft) => Number(draft.routineId) === Number(routineId)) || null;
+}
+
+async function syncLabel(session) {
+  return evaluate(session.cdp, `(() => {
+    const box = document.querySelector('#sync-status');
+    if (!box || box.hidden) return null;
+    return {
+      label: document.querySelector('#sync-label').textContent.trim(),
+      retry: !document.querySelector('#sync-retry').hidden,
+      cls: box.className
+    };
+  })()`);
+}
+
+async function goOffline(session) {
+  await session.cdp.send('Network.emulateNetworkConditions', {
+    offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0
+  });
+}
+
+async function goOnline(session) {
+  await session.cdp.send('Network.emulateNetworkConditions', {
+    offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1
+  });
+}
+
+async function rowInfo(session, rowIdx) {
+  const r = await read(session);
+  const row = r.blocks[0].exercises[0].rows[rowIdx];
+  return row || null;
+}
+
+async function pendingEntries(draft) {
+  if (!draft || !draft.sets) return [];
+  const list = [];
+  Object.keys(draft.sets).forEach((key) => {
+    const item = draft.sets[key];
+    if (!item) return;
+    if (item.minutes || item.distance) {
+      ['minutes', 'distance'].forEach((part) => {
+        const entry = item[part];
+        if (entry && (entry.deleted || !entry.serverKnown || entry.syncedRevision < entry.revision)) {
+          list.push({ key: key, part: part, entry: entry });
+        }
+      });
+    } else if (item.deleted || !item.serverKnown || item.syncedRevision < item.revision) {
+      list.push({ key: key, part: null, entry: item });
+    }
+  });
+  return list;
+}
+
+/* A API precisa morrer e voltar dentro de um cenário para simular um cold
+ * start sem rede. O servidor é de main(), então o handle vive aqui. */
+let mockHandle = null;
+
+async function stopMock() {
+  const server = mockHandle;
+  mockHandle = null;
+  if (!server) return;
+  await new Promise((resolve) => {
+    server.close(() => resolve());
+    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+  });
+}
+
+async function startMock() {
+  const started = await mock.start(MOCK_PORT);
+  mockHandle = started.server;
+}
+
+/* Mesmo shim de relógio do tests/lib.js (lá ele não é exportado). */
+function clockShim(isoDate) {
+  const fixed = new Date(isoDate + 'T10:00:00Z').getTime();
+  return `(function(){
+    var R = Date;
+    var BASE = ${fixed};
+    var REAL_START = R.now();
+    function now(){ return BASE + (R.now() - REAL_START); }
+    function D(a,b,c,d,e,f,g){
+      if (!(this instanceof D)) return new R(now()).toString();
+      if (arguments.length === 0) return new R(now());
+      if (arguments.length === 1) return new R(a);
+      return new R(a,b,c,d||0,e||0,f||0,g||0);
+    }
+    D.prototype = R.prototype;
+    D.now = now;
+    D.parse = R.parse;
+    D.UTC = R.UTC;
+    window.Date = D;
+    window.confirm = function(){ return true; };
+  })();`;
+}
+
+/* Cold start real: NÃO limpa localStorage/IndexedDB — simula reabrir o app
+ * no aparelho depois de já ter usado logado. */
+async function openCold(isoDate) {
+  const target = await (await fetch('http://127.0.0.1:' + CDP_PORT + '/json/new?' +
+    encodeURIComponent('about:blank'), { method: 'PUT' })).json();
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  const cdp = new CDP(ws);
+  await cdp.send('Page.enable');
+  await cdp.send('Runtime.enable');
+  await cdp.send('Network.enable');
+  await cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'America/Sao_Paulo' });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: clockShim(isoDate || '2026-10-23') });
+  await cdp.send('Page.navigate', { url: APP_URL + '?api=' + encodeURIComponent(API_BASE) });
+  await waitFor(cdp, "document.readyState === 'complete'", 20000);
+  return { cdp: cdp, targetId: target.id, ws: ws };
 }
 
 // ---------------------------------------------------------------- cenários
@@ -477,6 +638,12 @@ async function c1ForcaIteracao1() {
     await waitPostLogs(1);
     let list = await entries();
     let body = postLogs(list)[0].body;
+    let state = await mockState();
+    checkEq('C1 sessão criada no servidor', state.sessions.length, 1);
+    check('C1 sessão com UUID', !!state.sessions[0] && isUuid(state.sessions[0].id), state.sessions);
+    check('C1 registro com UUID', isUuid(body.id) && !!state.logs[0] && body.id === state.logs[0].id, {
+      post: body.id, servidor: state.logs.map((l) => l.id)
+    });
     checkEq('C1 POST iteration', body.iteration, 1);
     checkEq('C1 POST peso', body.weight, 50);
     checkEq('C1 POST reps', body.repetitions, 8);
@@ -484,7 +651,8 @@ async function c1ForcaIteracao1() {
     checkEq('C1 POST descanso', body.rest, 40);
     checkEq('C1 POST slot_entry', body.slot_entry, 500);
     checkEq('C1 POST exercício', body.exercise, 10);
-    checkEq('C1 POST sessão', body.session, 900);
+    checkEq('C1 POST sessão', body.session, state.sessions[0].id);
+    check('C1 POST referencia a sessão UUID', isUuid(body.session), body.session);
     checkEq('C1 POST data local', body.date, '2026-10-23');
     checkEq('C1 POST target de reps', body.repetitions_target, 8);
 
@@ -509,18 +677,25 @@ async function c1ForcaIteracao1() {
     body = await lastPatchBody(0);
     checkEq('C1 PATCH de carga', body.weight, 55);
     checkEq('C1 PATCH unidade da carga', body.weight_unit, 1);
-    check('C1 PATCH só com carga', Object.keys(body).length === 2, body);
+    checkEq('C1 PATCH estado completo: reps', body.repetitions, 8);
+    checkEq('C1 PATCH estado completo: RIR', body.rir, 2);
+    checkEq('C1 PATCH estado completo: target de RIR', body.rir_target, 2);
+    checkEq('C1 PATCH estado completo: campos', Object.keys(body).sort().join(','),
+      'repetitions,rir,rir_target,weight,weight_unit');
 
     await fillSet(s, 0, 0, 0, 'reps', '7');
     await waitPatchLogs(2);
     body = await lastPatchBody(1);
     checkEq('C1 PATCH de reps', body.repetitions, 7);
-    check('C1 PATCH só com reps', Object.keys(body).length === 1, body);
+    checkEq('C1 PATCH de reps mantém a carga', body.weight, 55);
+    checkEq('C1 PATCH de reps mantém o RIR', body.rir, 2);
 
     await fillSet(s, 0, 0, 0, 'rir', '1');
     await waitPatchLogs(3);
     body = await lastPatchBody(2);
     checkEq('C1 PATCH de RIR digitado', body.rir, 1);
+    checkEq('C1 PATCH de RIR mantém reps', body.repetitions, 7);
+    checkEq('C1 PATCH de RIR mantém carga', body.weight, 55);
 
     await clickInside(s, 0, 0, 0, '.rir-toggle');
     await waitFor(s.cdp, "!!document.querySelector('.rir-popover')", 8000);
@@ -538,12 +713,14 @@ async function c1ForcaIteracao1() {
     await waitPatchLogs(4);
     body = await lastPatchBody(3);
     checkEq('C1 PATCH de RIR pelo seletor', body.rir, 3);
+    checkEq('C1 PATCH do seletor mantém reps', body.repetitions, 7);
     checkEq('C1 input após seletor', (await read(s)).blocks[0].exercises[0].rows[0].rir, '3');
 
     await fillSet(s, 0, 0, 0, 'rir', '');
     await waitPatchLogs(5);
     body = await lastPatchBody(4);
     checkEq('C1 RIR vazio volta ao padrão', body.rir, 2);
+    checkEq('C1 PATCH do padrão mantém carga', body.weight, 55);
     checkEq('C1 input volta ao padrão', (await read(s)).blocks[0].exercises[0].rows[0].rir, '2');
 
     r = await read(s);
@@ -555,13 +732,14 @@ async function c1ForcaIteracao1() {
     list = await entries();
     body = postLogs(list)[1].body;
     checkEq('C1 segundo POST de série', body.slot_entry, 500);
-    checkEq('C1 segundo POST sessão', body.session, 900);
+    checkEq('C1 segundo POST sessão', body.session, state.sessions[0].id);
     r = await read(s);
     checkEq('C1 progresso após 2 séries', r.progress, '2/8 séries');
 
-    await failNext('PATCH', 'workoutlog/', 5);
+    await failNext('PATCH', 'workoutlog/', 6);
     await fillSet(s, 0, 0, 0, 'kg', '60');
-    await sleep(700);
+    await until(async () => patchLogs(await entries()).some((e) => e.body && e.body.weight === 60),
+      12000, 'PATCH de carga 60 tentado');
     await click(s, '#btn-finish');
     await waitFor(s.cdp, "!document.querySelector('#screen-summary').hidden", 25000);
     await sleep(300);
@@ -575,11 +753,18 @@ async function c1ForcaIteracao1() {
     check('C1 bloco de pendências', !!pendingPair, r.summary.pairs);
 
     list = await entries();
-    const sessionPatch = isPatch(list, /^\/api\/v2\/workoutsession\/\d+\/$/);
-    checkEq('C1 PATCH de datetime_end', sessionPatch.length, 1);
-    check('C1 datetime_end enviado', !!sessionPatch[0].body.datetime_end, sessionPatch[0].body);
-    checkEq('C1 rascunho removido',
-      await evaluate(s.cdp, "localStorage.getItem('treino.workout.1')"), null);
+    const sessionPatch = isPatch(list, SESSION_PATH);
+    checkEq('C1 sem datetime_end enquanto há pendência', sessionPatch.length, 0);
+    const pendingDraft = await draftForRoutine(s, 1);
+    const pend = await pendingEntries(pendingDraft);
+    check('C1 rascunho pendente preservado',
+      !!pendingDraft && pendingDraft.closePending === true && pend.some((p) => p.key === '500:0'), {
+        closePending: pendingDraft && pendingDraft.closePending,
+        pendencias: pend.map((p) => p.key)
+      });
+    check('C1 rascunho guarda a carga pendente',
+      !!pendingDraft && !!pendingDraft.sets['500:0'] && Number(pendingDraft.sets['500:0'].kg) === 60,
+      pendingDraft && pendingDraft.sets['500:0']);
   } finally {
     await close(s);
   }
@@ -608,12 +793,20 @@ async function c2ForcaIteracao2() {
     await click(s, '#rest-skip');
     await waitFor(s.cdp, "document.querySelector('#rest-bar').hidden", 8000);
 
-    const draft = await evaluate(s.cdp, "localStorage.getItem('treino.workout.1')");
-    const parsed = draft ? JSON.parse(draft) : null;
-    check('C2 rascunho salvo', !!parsed, parsed);
+    await until(async () => {
+      const d = await draftForRoutine(s, 1);
+      const e = d && d.sets ? d.sets['500:0'] : null;
+      return !!(e && e.serverKnown && e.syncedRevision === e.revision);
+    }, 8000, 'ack do registro no rascunho');
+
+    const parsed = await draftForRoutine(s, 1);
+    const entry = parsed && parsed.sets ? parsed.sets['500:0'] : null;
+    check('C2 rascunho salvo no IndexedDB', !!parsed, parsed && parsed.key);
     checkEq('C2 iteration no rascunho', parsed ? parsed.iteration : null, 2);
     checkEq('C2 data no rascunho', parsed ? parsed.date : null, '2026-10-24');
-    checkEq('C2 logId no rascunho', parsed && parsed.sets['500:0'] ? parsed.sets['500:0'].logId : null, 1000);
+    check('C2 registro com UUID no rascunho', !!entry && isUuid(entry.id), entry && entry.id);
+    check('C2 registro sincronizado no rascunho',
+      !!entry && entry.serverKnown === true && entry.syncedRevision === entry.revision, entry);
 
     await evaluate(s.cdp, "localStorage.removeItem('treino.rest.v1'); 1");
     await reload(s, "document.body.dataset.screen === 'screen-routines' && document.querySelectorAll('.routine-card').length === 3");
@@ -646,16 +839,24 @@ async function c3Cardio() {
     await waitPostLogs(2);
 
     const posts = postLogs(await entries());
+    const state = await mockState();
+    const sessionId = state.sessions[0] ? state.sessions[0].id : null;
+    check('C3 sessão com UUID', isUuid(sessionId), state.sessions);
     const minutes = posts.find((e) => e.body.repetitions_unit === 4);
     const distance = posts.find((e) => e.body.repetitions_unit === 6);
     check('C3 POST de minutos', !!minutes, posts.map((e) => e.body));
+    check('C3 id do POST de minutos', !!minutes && isUuid(minutes.body.id), minutes && minutes.body.id);
     checkEq('C3 minutos', minutes ? minutes.body.repetitions : null, 12);
     checkEq('C3 meta dos minutos', minutes ? minutes.body.repetitions_target : null, 10);
-    checkEq('C3 sessão dos minutos', minutes ? minutes.body.session : null, 900);
+    checkEq('C3 sessão dos minutos', minutes ? minutes.body.session : null, sessionId);
     checkEq('C3 iteration do cardio', minutes ? minutes.body.iteration : null, 3);
     check('C3 POST de distância', !!distance, posts.map((e) => e.body));
+    check('C3 id do POST de distância', !!distance && isUuid(distance.body.id), distance && distance.body.id);
     checkEq('C3 distância', distance ? distance.body.repetitions : null, 2.5);
-    checkEq('C3 sessão da distância', distance ? distance.body.session : null, 900);
+    checkEq('C3 sessão da distância', distance ? distance.body.session : null, sessionId);
+    check('C3 logs no servidor com os mesmos ids',
+      state.logs.length === 2 && posts.every((e) => state.logs.some((l) => l.id === e.body.id)),
+      state.logs.map((l) => l.id));
 
     r = await read(s);
     check('C3 cartão marcado', r.blocks[0].cardio[0].done === true);
@@ -663,15 +864,16 @@ async function c3Cardio() {
     await fillCardio(s, 0, 'minutes', '15');
     await waitPatchLogs(1);
     const patch = patchLogs(await entries())[0];
-    checkEq('C3 PATCH do tempo em /1000/', plainPath(patch), '/api/v2/workoutlog/1000/');
+    checkEq('C3 PATCH do tempo no log dos minutos', plainPath(patch),
+      '/api/v2/workoutlog/' + minutes.body.id + '/');
     checkEq('C3 PATCH repetitions', patch.body.repetitions, 15);
 
     await fillCardio(s, 0, 'distance', '');
-    await until(async () => isDelete(await entries(), /^\/api\/v2\/workoutlog\/1001\/$/).length === 1,
+    await until(async () => isDelete(await entries(), /^\/api\/v2\/workoutlog\/[^/]+\/$/).length === 1,
       12000, 'DELETE da distância');
-    const dels = isDelete(await entries(), /^\/api\/v2\/workoutlog\/\d+\/$/);
+    const dels = isDelete(await entries(), /^\/api\/v2\/workoutlog\/[^/]+\/$/);
     checkEq('C3 um DELETE', dels.length, 1);
-    checkEq('C3 distância apagada', plainPath(dels[0]), '/api/v2/workoutlog/1001/');
+    checkEq('C3 distância apagada', plainPath(dels[0]), '/api/v2/workoutlog/' + distance.body.id + '/');
   } finally {
     await close(s);
   }
@@ -687,6 +889,9 @@ async function c4CancelarCardio() {
     await fillCardio(s, 0, 'distance', '2.5');
     await clickCardio(s, 0);
     await waitPostLogs(2);
+    const state = await mockState();
+    const sessionId = state.sessions[0] ? state.sessions[0].id : null;
+    check('C4 sessão com UUID', isUuid(sessionId), state.sessions);
 
     await openCancelSheet(s);
     let r = await read(s);
@@ -701,13 +906,16 @@ async function c4CancelarCardio() {
     checkEq('C4 tools escondido', r.toolsHidden, true);
 
     const list = await entries();
-    const dels = isDelete(list, /^\/api\/v2\/workoutlog\/\d+\/$/).map((e) => plainPath(e)).sort();
-    checkEq('C4 DELETE dos 2 logs', dels.join(','), '/api/v2/workoutlog/1000/,/api/v2/workoutlog/1001/');
-    const sessionDels = isDelete(list, /^\/api\/v2\/workoutsession\/\d+\/$/);
+    checkEq('C4 nenhum DELETE de log avulso', isDelete(list, LOG_PATH).length, 0);
+    const sessionDels = isDelete(list, SESSION_PATH);
     checkEq('C4 DELETE da sessão', sessionDels.length, 1);
-    checkEq('C4 sessão apagada', sessionDels.length ? plainPath(sessionDels[0]) : null, '/api/v2/workoutsession/900/');
-    checkEq('C4 sem datetime_end', isPatch(list, /^\/api\/v2\/workoutsession\/\d+\/$/).length, 0);
-    checkEq('C4 rascunho limpo', await evaluate(s.cdp, "localStorage.getItem('treino.workout.2')"), null);
+    checkEq('C4 sessão apagada', sessionDels.length ? plainPath(sessionDels[0]) : null,
+      '/api/v2/workoutsession/' + sessionId + '/');
+    checkEq('C4 sem datetime_end', isPatch(list, SESSION_PATH).length, 0);
+    const after = await mockState();
+    checkEq('C4 servidor cascateou os logs', after.logs.length, 0);
+    checkEq('C4 servidor sem sessão', after.sessions.length, 0);
+    checkEq('C4 rascunho limpo', (await drafts(s)).length, 0);
   } finally {
     await close(s);
   }
@@ -723,6 +931,9 @@ async function c5CancelarForca() {
     await waitPostLogs(1);
     await clickSet(s, 0, 0, 1);
     await waitPostLogs(2);
+    const state = await mockState();
+    const sessionId = state.sessions[0] ? state.sessions[0].id : null;
+    check('C5 sessão com UUID', isUuid(sessionId), state.sessions);
 
     let r = await read(s);
     checkEq('C5 duas séries registradas', r.progress, '2/8 séries');
@@ -733,7 +944,7 @@ async function c5CancelarForca() {
     await waitFor(s.cdp, "document.querySelector('#cancel-sheet').hidden", 8000);
     r = await read(s);
     check('C5 dispensar mantém o treino', r.blocks.length === 3 && r.progress === '2/8 séries');
-    checkEq('C5 sessão preservada', isDelete(await entries(), /^\/api\/v2\/workoutlog\//).length, 0);
+    checkEq('C5 sessão preservada', isDelete(await entries(), SESSION_PATH).length, 0);
 
     await openCancelSheet(s);
     await click(s, '#cancel-sheet');
@@ -753,12 +964,15 @@ async function c5CancelarForca() {
     checkEq('C5 tools escondido', r.toolsHidden, true);
 
     const list = await entries();
-    const dels = isDelete(list, /^\/api\/v2\/workoutlog\/\d+\/$/).map((e) => plainPath(e)).sort();
-    checkEq('C5 DELETE dos 2 logs', dels.join(','), '/api/v2/workoutlog/1000/,/api/v2/workoutlog/1001/');
-    const sessionDels = isDelete(list, /^\/api\/v2\/workoutsession\/\d+\/$/);
-    checkEq('C5 DELETE da sessão', sessionDels.length ? plainPath(sessionDels[0]) : null, '/api/v2/workoutsession/900/');
-    checkEq('C5 sem datetime_end', isPatch(list, /^\/api\/v2\/workoutsession\/\d+\/$/).length, 0);
-    checkEq('C5 rascunho limpo', await evaluate(s.cdp, "localStorage.getItem('treino.workout.1')"), null);
+    checkEq('C5 nenhum DELETE de log avulso', isDelete(list, LOG_PATH).length, 0);
+    const sessionDels = isDelete(list, SESSION_PATH);
+    checkEq('C5 DELETE da sessão', sessionDels.length ? plainPath(sessionDels[0]) : null,
+      '/api/v2/workoutsession/' + sessionId + '/');
+    checkEq('C5 sem datetime_end', isPatch(list, SESSION_PATH).length, 0);
+    const after = await mockState();
+    checkEq('C5 servidor cascateou os logs', after.logs.length, 0);
+    checkEq('C5 servidor sem sessão', after.sessions.length, 0);
+    checkEq('C5 rascunho limpo', (await drafts(s)).length, 0);
   } finally {
     await close(s);
   }
@@ -1014,6 +1228,848 @@ async function c11ExtendedMobile() {
   }
 }
 
+async function c12CancelarComFalha() {
+  console.log('\n== C12 — cancelar com falha no DELETE da sessão ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await waitPostLogs(1);
+    const state = await mockState();
+    const sessionId = state.sessions[0] ? state.sessions[0].id : null;
+    check('C12 sessão com UUID', isUuid(sessionId), state.sessions);
+
+    await failNext('DELETE', 'workoutsession/', 1, 500);
+    await openCancelSheet(s);
+    await click(s, '#cancel-confirm');
+
+    await until(async () => isDelete(await entries(), SESSION_PATH).length >= 1,
+      12000, 'DELETE da sessão');
+    await sleep(1000);
+
+    const list = await entries();
+    const dels = isDelete(list, SESSION_PATH);
+    checkEq('C12 DELETE da sessão tentado', dels.length >= 1 ? plainPath(dels[0]) : null,
+      '/api/v2/workoutsession/' + sessionId + '/');
+    checkEq('C12 nenhum DELETE de log avulso', isDelete(list, LOG_PATH).length, 0);
+
+    const r = await read(s);
+    const draft = await draftForRoutine(s, 1);
+
+    checkEq('C12 permanece no treino', r.screen, 'screen-workout');
+    check('C12 treino ainda renderizado', r.blocks.length === 3 && r.progress === '1/8 séries',
+      { blocks: r.blocks.length, progress: r.progress });
+    check('C12 rascunho preservado', !!draft, draft);
+    checkEq('C12 toast de erro',
+      !r.toast.hidden ? r.toast.text : null,
+      'Não foi possível apagar todos os registros. O treino foi mantido; tente cancelar novamente.');
+
+    const still = await mockState();
+    checkEq('C12 sessão ainda no servidor', still.sessions.length, 1);
+    checkEq('C12 log ainda no servidor', still.logs.length, 1);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c13EdicaoFalhaPreservaSujeira() {
+  console.log('\n== C13 — edição que falha não é esquecida por edição seguinte ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await waitPostLogs(1);
+
+    const state = await mockState();
+    const logId = state.logs[0] ? state.logs[0].id : null;
+    check('C13 registro com UUID no servidor', isUuid(logId), state.logs);
+
+    await until(async () => {
+      const d = await draftForRoutine(s, 1);
+      const e = d && d.sets ? d.sets['500:0'] : null;
+      return !!(e && e.serverKnown && e.syncedRevision === e.revision);
+    }, 8000, 'ack do registro no rascunho');
+    const base = (await draftForRoutine(s, 1)).sets['500:0'];
+    checkEq('C13 revisão inicial sincronizada', base.syncedRevision, base.revision);
+
+    await failNext('PATCH', 'workoutlog/', 1, 500);
+    await fillSet(s, 0, 0, 0, 'kg', '60');
+    await until(async () => patchLogs(await entries()).some((e) => e.body && e.body.weight === 60),
+      12000, 'PATCH de carga 60');
+    await until(async () => {
+      const d = await draftForRoutine(s, 1);
+      const e = d && d.sets ? d.sets['500:0'] : null;
+      return !!(e && Number(e.kg) === 60 && e.syncedRevision < e.revision);
+    }, 8000, 'edição pendente no rascunho');
+
+    const afterFail = (await draftForRoutine(s, 1)).sets['500:0'];
+    check('C13 rascunho guarda kg digitado', Number(afterFail.kg) === 60, afterFail);
+    check('C13 edição pendente marcada',
+      afterFail.revision > afterFail.syncedRevision,
+      { revision: afterFail.revision, synced: afterFail.syncedRevision });
+
+    await fillSet(s, 0, 0, 0, 'reps', '7');
+    await until(async () => patchLogs(await entries())
+      .some((e) => e.body && e.body.repetitions === 7), 12000, 'PATCH de reps 7');
+
+    const patches = patchLogs(await entries());
+    check('C13 PATCH de reps enviado', patches.some((e) => e.body && e.body.repetitions === 7),
+      patches.map((e) => e.body));
+
+    const failedWeightIdx = patches.findIndex((e) => e.body && e.body.weight === 60 &&
+      e.body.repetitions !== 7);
+    const lateWeight = patches.slice(Math.max(failedWeightIdx, 0))
+      .filter((e) => e.body && e.body.weight === 60 && e.body.repetitions === 7);
+    check('C13 reenvio reconcilia carga e reps', lateWeight.length >= 1,
+      { patches: patches.map((e) => e.body) });
+    if (lateWeight.length) {
+      checkEq('C13 reenvio com estado completo', Object.keys(lateWeight[0].body).sort().join(','),
+        'repetitions,rir,rir_target,weight,weight_unit');
+      checkEq('C13 reenvio aponta o log UUID', plainPath(lateWeight[0]),
+        '/api/v2/workoutlog/' + logId + '/');
+    }
+
+    await until(async () => (await pendingEntries(await draftForRoutine(s, 1))).length === 0,
+      12000, 'rascunho sem pendências');
+
+    const settled = await mockState();
+    checkEq('C13 nenhum log duplicado', settled.logs.length, 1);
+    checkEq('C13 carga reconciliada no servidor', settled.logs[0].weight, 60);
+    checkEq('C13 reps reconciliadas no servidor', settled.logs[0].repetitions, 7);
+
+    await click(s, '#btn-finish');
+    await waitFor(s.cdp, "!document.querySelector('#screen-summary').hidden", 25000);
+    await until(async () => (await drafts(s)).length === 0, 12000, 'rascunho apagado após concluir');
+
+    const r = await read(s);
+    check('C13 resumo aberto', r.summary.visible === true);
+    checkEq('C13 resumo sem pendências', r.summary.pendingItems.length, 0);
+    check('C13 resumo conta a série', r.summary.pairs.some((p) => p.label === 'Séries' && p.value === '1'),
+      r.summary.pairs);
+    check('C13 sem bloco de pendências no resumo',
+      !r.summary.pairs.some((p) => p.label === 'Pendências'), r.summary.pairs);
+
+    const list = await entries();
+    const sessionPatches = isPatch(list, SESSION_PATH);
+    checkEq('C13 um PATCH de sessão', sessionPatches.length, 1);
+    check('C13 datetime_end presente',
+      sessionPatches.length === 1 && !!sessionPatches[0].body.datetime_end,
+      sessionPatches.length ? sessionPatches[0].body : null);
+    checkEq('C13 rascunho apagado', (await drafts(s)).length, 0);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c15LocalFirst() {
+  console.log('\n== C15 — criação local-first com UUID e retomada ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+
+    let st = await mockState();
+    check('C15 sessão com UUID', st.sessions.length === 1 && isUuid(st.sessions[0].id), st.sessions);
+    check('C15 log com UUID', isUuid(st.logs[0].id), st.logs);
+    checkEq('C15 log aponta para a sessão UUID', st.logs[0].session, st.sessions[0].id);
+
+    let ds = await drafts(s);
+    checkEq('C15 um rascunho no IndexedDB', ds.length, 1);
+    const entry = ds[0] && ds[0].sets ? ds[0].sets['500:0'] : null;
+    check('C15 entrada sincronizada no rascunho',
+      !!(entry && entry.serverKnown === true && entry.syncedRevision === entry.revision &&
+        isUuid(entry.id) && entry.id === st.logs[0].id), entry);
+    checkEq('C15 rascunho guarda o id da sessão', ds[0] ? ds[0].sessionId : null, st.sessions[0].id);
+
+    const lbl = await syncLabel(s);
+    check('C15 indicador de sync visível', !!lbl, lbl);
+    check('C15 indicador sem erro', !!lbl && !/erro/i.test(lbl.label), lbl);
+
+    await reload(s, "document.body.dataset.screen === 'screen-routines' && " +
+      "document.querySelectorAll('.routine-card').length === 3");
+    await openRoutine(s, 'Rotina A');
+    const resumed = await rowInfo(s, 0);
+    check('C15 série retomada do IDB após reload',
+      !!resumed && resumed.done === true && resumed.kg === '50', resumed);
+
+    st = await mockState();
+    check('C15 sem duplicar sessão/log após reload',
+      st.sessions.length === 1 && st.logs.length === 1, st);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c16EdicaoConverge() {
+  console.log('\n== C16 — edição que falha fica pendente e converge sem duplicar ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+    const st = await mockState();
+    const logId = st.logs[0] ? st.logs[0].id : null;
+    check('C16 log com UUID', isUuid(logId), st.logs);
+
+    await failNext('PATCH', 'workoutlog/', 2, 500);
+    await fillSet(s, 0, 0, 0, 'kg', '60');
+    await until(async () => patchLogs(await entries()).length >= 1, 12000, 'PATCH de carga tentado');
+    await until(async () => {
+      const d = await draftForRoutine(s, 1);
+      const e = d && d.sets ? d.sets['500:0'] : null;
+      return !!(e && Number(e.kg) === 60 && e.syncedRevision < e.revision);
+    }, 8000, 'edição pendente no rascunho');
+
+    const pending = (await draftForRoutine(s, 1)).sets['500:0'];
+    check('C16 edição pendente no rascunho',
+      Number(pending.kg) === 60 && pending.syncedRevision < pending.revision, pending);
+    const lbl = await syncLabel(s);
+    check('C16 indicador mostra erro ou pendência',
+      !!lbl && (lbl.retry || /pendente|erro/i.test(lbl.label)), lbl);
+
+    await reload(s, "document.body.dataset.screen === 'screen-routines' && " +
+      "document.querySelectorAll('.routine-card').length === 3");
+    await openRoutine(s, 'Rotina A');
+    const after = await rowInfo(s, 0);
+    check('C16 kg 60 sobrevive ao reload', !!after && after.done === true && after.kg === '60', after);
+
+    await until(async () => {
+      const cur = await mockState();
+      return cur.logs.length === 1 && Number(cur.logs[0].weight) === 60 &&
+        (await pendingEntries(await draftForRoutine(s, 1))).length === 0;
+    }, 20000, 'convergência do kg 60');
+
+    const settled = await mockState();
+    check('C16 convergiu sem duplicar', settled.logs.length === 1 && settled.logs[0].id === logId,
+      settled.logs);
+    checkEq('C16 carga no servidor', settled.logs[0].weight, 60);
+    checkEq('C16 rascunho sem pendências',
+      (await pendingEntries(await draftForRoutine(s, 1))).length, 0);
+    const finalLbl = await syncLabel(s);
+    check('C16 indicador volta a sincronizado',
+      !!finalLbl && !/erro/i.test(finalLbl.label) && !finalLbl.retry, finalLbl);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c17CommitSemResposta() {
+  console.log('\n== C17 — commit sem resposta é recuperado por GET, sem duplicata ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, 'primeiro log');
+
+    await failRequest({ method: 'POST', match: 'workoutlog/', count: 1, status: 500, after: true });
+    await clickSet(s, 0, 0, 1);
+    await until(async () => {
+      const cur = await mockState();
+      return cur.logs.length === 2 &&
+        (await pendingEntries(await draftForRoutine(s, 1))).length === 0;
+    }, 20000, 'segundo log convergido');
+
+    const st = await mockState();
+    checkEq('C17 exatamente 2 logs (sem duplicata)', st.logs.length, 2);
+    const ids = st.logs.map((l) => l.id);
+    check('C17 UUIDs distintos', ids[0] !== ids[1] && ids.every(isUuid), ids);
+
+    const draft = await draftForRoutine(s, 1);
+    checkEq('C17 rascunho sem pendências após read-back', (await pendingEntries(draft)).length, 0);
+    checkEq('C17 rascunho com os dois slots',
+      draft && draft.sets ? Object.keys(draft.sets).sort().join(',') : null, '500:0,500:1');
+    check('C17 entrada do segundo slot usa o id do servidor',
+      !!draft && !!draft.sets['500:1'] && ids.indexOf(draft.sets['500:1'].id) >= 0, draft && draft.sets['500:1']);
+
+    const requests = postLogs(await entries());
+    checkEq('C17 dois POSTs tentados', requests.length, 2);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c18ConcluirTreino() {
+  console.log('\n== C18 — concluir drena a fila, fecha a sessão e apaga o rascunho ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, 'primeiro log');
+    await clickSet(s, 0, 0, 1);
+    await until(async () => (await mockState()).logs.length === 2, 12000, 'segundo log');
+
+    await click(s, '#btn-finish');
+    await waitFor(s.cdp, "!document.querySelector('#screen-summary').hidden", 25000);
+    await until(async () => {
+      const cur = await mockState();
+      return cur.sessions[0] && !!cur.sessions[0].datetime_end && (await drafts(s)).length === 0;
+    }, 20000, 'datetime_end e rascunho apagado');
+
+    const st = await mockState();
+    check('C18 datetime_end gravado', !!st.sessions[0].datetime_end, st.sessions[0]);
+    checkEq('C18 sessão fechada com PATCH', isPatch(await entries(), SESSION_PATH).length, 1);
+    checkEq('C18 logs mantidos', st.logs.length, 2);
+    checkEq('C18 rascunho apagado após sucesso total', (await drafts(s)).length, 0);
+
+    const r = await read(s);
+    check('C18 resumo aberto', r.summary.visible === true);
+    checkEq('C18 resumo sem pendências', r.summary.pendingItems.length, 0);
+    const setsPair = r.summary.pairs.find((p) => p.label === 'Séries');
+    checkEq('C18 séries no resumo', setsPair ? setsPair.value : null, '2');
+
+    await click(s, '#btn-summary-ok');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 10000);
+    checkEq('C18 volta para rotinas', (await read(s)).screen, 'screen-routines');
+    checkEq('C18 nenhum DELETE de sessão', isDelete(await entries(), SESSION_PATH).length, 0);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c19CancelarCascata() {
+  console.log('\n== C19 — cancelar apaga a sessão e o servidor cascateia os logs ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+    const st = await mockState();
+    const sessionId = st.sessions[0] ? st.sessions[0].id : null;
+    check('C19 sessão com UUID', isUuid(sessionId), st.sessions);
+
+    await openCancelSheet(s);
+    await click(s, '#cancel-confirm');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 20000);
+    await until(async () => {
+      const cur = await mockState();
+      return cur.sessions.length === 0 && cur.logs.length === 0;
+    }, 12000, 'cascata do DELETE');
+
+    const list = await entries();
+    checkEq('C19 nenhum DELETE de log avulso', isDelete(list, LOG_PATH).length, 0);
+    const dels = isDelete(list, SESSION_PATH);
+    checkEq('C19 um DELETE de sessão', dels.length, 1);
+    checkEq('C19 DELETE com o UUID da sessão', dels.length ? plainPath(dels[0]) : null,
+      '/api/v2/workoutsession/' + sessionId + '/');
+    checkEq('C19 rascunho apagado', (await drafts(s)).length, 0);
+    checkEq('C19 volta para rotinas', (await read(s)).screen, 'screen-routines');
+  } finally {
+    await close(s);
+  }
+}
+
+async function c20MigracaoLegada() {
+  console.log('\n== C20 — migração do rascunho legado em localStorage ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await evaluate(s.cdp, `localStorage.setItem('treino.workout.1', JSON.stringify({
+      sessionId: 4242, startedAt: Date.now(), iteration: 1, date: '2026-10-23',
+      sets: { '500:0': { logId: 1000, kg: 50, reps: 8, rir: 2 } }, exTimes: {}
+    })); 1`);
+    await openRoutine(s, 'Rotina A');
+
+    const row = await rowInfo(s, 0);
+    check('C20 série legada restaurada', !!row && row.done === true && row.kg === '50', row);
+
+    const ds = await drafts(s);
+    const entry = ds[0] && ds[0].sets ? ds[0].sets['500:0'] : null;
+    check('C20 rascunho migrado para o IndexedDB',
+      !!(ds[0] && String(ds[0].sessionId) === '4242' && entry && String(entry.id) === '1000' && entry.serverKnown),
+      ds[0] && { sessionId: ds[0].sessionId, entry: entry });
+    checkEq('C20 cópia legada removida após gravar no IDB',
+      await evaluate(s.cdp, "localStorage.getItem('treino.workout.1')"), null);
+    checkEq('C20 nenhum POST disparado pela migração', postLogs(await entries()).length, 0);
+
+    await openCancelSheet(s);
+    await click(s, '#cancel-confirm');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 20000);
+    const dels = isDelete(await entries(), SESSION_PATH);
+    checkEq('C20 cancel do rascunho migrado usa a sessão legada',
+      dels.length ? plainPath(dels[0]) : null, '/api/v2/workoutsession/4242/');
+    await until(async () => (await drafts(s)).length === 0, 8000, 'IDB limpo após cancelar');
+    checkEq('C20 cancel do rascunho migrado limpa o IDB', (await drafts(s)).length, 0);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c21CardioTombstone() {
+  console.log('\n== C21 — cardio: UUID por parte e tombstone da distância ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina B');
+    await fillCardio(s, 0, 'minutes', '12');
+    await fillCardio(s, 0, 'distance', '2.5');
+    await clickCardio(s, 0);
+    await until(async () => (await mockState()).logs.length === 2, 12000, '2 logs de cardio');
+
+    const st = await mockState();
+    check('C21 minutos e distância com UUIDs próprios',
+      st.logs.every((l) => isUuid(l.id)) && st.logs[0].id !== st.logs[1].id,
+      st.logs.map((l) => [l.id, l.repetitions_unit]));
+    checkEq('C21 unidades 4 e 6',
+      st.logs.map((l) => l.repetitions_unit).sort().join(','), '4,6');
+
+    const draft = await draftForRoutine(s, 2);
+    const cardio = draft && draft.sets ? draft.sets['600:0'] : null;
+    check('C21 rascunho guarda as duas partes',
+      !!(cardio && cardio.minutes && cardio.distance), cardio);
+
+    await fillCardio(s, 0, 'distance', '');
+    await until(async () => (await mockState()).logs.length === 1, 12000, 'DELETE da distância');
+    const after = await mockState();
+    checkEq('C21 distância apagada no servidor', after.logs[0].repetitions_unit, 4);
+    const dels = isDelete(await entries(), LOG_PATH);
+    checkEq('C21 um DELETE de log', dels.length, 1);
+    checkEq('C21 DELETE do UUID da distância', dels.length ? plainPath(dels[0]) : null,
+      '/api/v2/workoutlog/' + cardio.distance.id + '/');
+
+    await until(async () => {
+      const d = await draftForRoutine(s, 2);
+      const item = d && d.sets ? d.sets['600:0'] : null;
+      return !!(item && !item.distance && item.minutes);
+    }, 8000, 'tombstone removido do rascunho');
+    const cleaned = (await draftForRoutine(s, 2)).sets['600:0'];
+    check('C21 tombstone removido após DELETE', !cleaned.distance && !!cleaned.minutes, cleaned);
+    checkEq('C21 minutos preservados', cleaned.minutes.value, 12);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c22ConcluirOffline() {
+  console.log('\n== C22 — concluir offline preserva o rascunho e converge ao voltar ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, 'primeiro log online');
+    const st = await mockState();
+    const sessionId = st.sessions[0] ? st.sessions[0].id : null;
+    check('C22 sessão com UUID', isUuid(sessionId), st.sessions);
+
+    await goOffline(s);
+    await clickSet(s, 0, 0, 1);
+    const row = await rowInfo(s, 1);
+    check('C22 série registrada localmente offline', !!row && row.done === true, row);
+    await until(async () => (await draftForRoutine(s, 1)).sets['500:1'] !== undefined,
+      8000, 'segunda série no rascunho');
+
+    await click(s, '#btn-finish');
+    await waitFor(s.cdp, "!document.querySelector('#screen-summary').hidden", 20000);
+    await sleep(400);
+
+    const off = await mockState();
+    check('C22 datetime_end NÃO enviado com pendência', !off.sessions[0].datetime_end, off.sessions[0]);
+    checkEq('C22 só 1 log no servidor', off.logs.length, 1);
+    const preserved = await draftForRoutine(s, 1);
+    check('C22 rascunho preservado com closePending',
+      !!preserved && preserved.closePending === true, preserved && preserved.closePending);
+    check('C22 rascunho ainda com pendência',
+      (await pendingEntries(preserved)).length >= 1,
+      (await pendingEntries(preserved)).map((p) => p.key));
+
+    const r = await read(s);
+    check('C22 resumo aberto', r.summary.visible === true);
+    check('C22 resumo lista pendências', r.summary.pendingItems.length >= 1, r.summary.pendingItems);
+
+    await goOnline(s);
+    await until(async () => {
+      const cur = await mockState();
+      return cur.logs.length === 2 && !!cur.sessions[0].datetime_end && (await drafts(s)).length === 0;
+    }, 25000, 'convergência pós-reconexão');
+
+    const on = await mockState();
+    checkEq('C22 dois logs após reconectar', on.logs.length, 2);
+    checkEq('C22 um único datetime_end', isPatch(await entries(), SESSION_PATH).length, 1);
+    checkEq('C22 rascunho apagado após convergir', (await drafts(s)).length, 0);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c23CancelarFalhaRetry() {
+  console.log('\n== C23 — cancelar com falha preserva e o retry cancela ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+    const st = await mockState();
+    const sessionId = st.sessions[0] ? st.sessions[0].id : null;
+    check('C23 sessão com UUID', isUuid(sessionId), st.sessions);
+
+    await failNext('DELETE', 'workoutsession/', 1, 500);
+    await openCancelSheet(s);
+    await click(s, '#cancel-confirm');
+    await until(async () => isDelete(await entries(), SESSION_PATH).length >= 1, 12000, 'DELETE tentado');
+    await sleep(1000);
+
+    const still = await read(s);
+    checkEq('C23 treino mantido após falha', still.screen, 'screen-workout');
+    check('C23 toast de erro de cancelamento',
+      !still.toast.hidden && still.toast.text.indexOf('Não foi possível apagar todos os registros') === 0,
+      still.toast);
+    checkEq('C23 rascunho preservado', (await draftForRoutine(s, 1)) !== null, true);
+
+    let cur = await mockState();
+    checkEq('C23 sessão ainda no servidor', cur.sessions.length, 1);
+    checkEq('C23 log ainda no servidor', cur.logs.length, 1);
+
+    await openCancelSheet(s);
+    await click(s, '#cancel-confirm');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 20000);
+    await until(async () => {
+      const now = await mockState();
+      return now.sessions.length === 0 && now.logs.length === 0;
+    }, 12000, 'retry cancela');
+    cur = await mockState();
+    check('C23 retry cancela com cascata', cur.sessions.length === 0 && cur.logs.length === 0, cur);
+    checkEq('C23 rascunho apagado no retry', (await drafts(s)).length, 0);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c24RecuperacaoOffline() {
+  console.log('\n== C24 — cold start offline recupera catálogo e rascunho ==');
+  await resetMock();
+  let s = await openSession({ date: '2026-10-23' });
+  try {
+    await waitFor(s.cdp, "document.querySelectorAll('.routine-card').length === 3", 20000);
+    checkEq('C24 catálogo gravado por dono', await evaluate(s.cdp,
+      "Object.keys(localStorage).filter((k) => k.indexOf('treino.routines.v1.') === 0).length"), 1);
+
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+    const start = await mockState();
+    const firstLogId = start.logs[0] ? start.logs[0].id : null;
+    check('C24 log criado online com UUID', isUuid(firstLogId), start.logs);
+
+    // Rascunho de uma rotina que NÃO está no catálogo (só metadados do draft).
+    await evaluate(s.cdp, `(async () => {
+      const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+      const owner = (new URLSearchParams(location.search).get('api') || location.origin).replace(/\\/+$/, '')
+        + '::' + auth.user.username;
+      await window.TreinoDB.putDraft(owner + '|99|1|1', {
+        ownerKey: owner, routineId: 99, routineName: 'Rotina Z — só rascunho',
+        dayId: 1, iteration: 1, date: '2026-10-23', revision: 1,
+        sessionId: 'sess-z', sessionKnown: true, closePending: false,
+        startedAt: Date.now(),
+        sets: { '1:0': { id: 'log-z-1', slotEntry: 1, exerciseId: 1, repUnit: 1, name: 'X',
+          kg: 10, reps: 8, rir: 2, revision: 1, syncedRevision: 1, serverKnown: true, deleted: false } },
+        exTimes: {}, blocks: []
+      });
+      return true;
+    })()`);
+    await evaluate(s.cdp, "window.dispatchEvent(new Event('online')); 1");
+    await sleep(600);
+    await close(s);
+    s = null;
+
+    // API morre de vez; cold start sem limpar nada.
+    await stopMock();
+    s = await openCold('2026-10-23');
+    await waitFor(s.cdp, "document.querySelectorAll('.routine-card').length > 0", 20000);
+    await sleep(300);
+    const names = await evaluate(s.cdp,
+      "Array.from(document.querySelectorAll('.routine-card h2')).map((h) => h.textContent.trim())");
+    check('C24 catálogo do cache no cold start offline',
+      names.length === 4 && names.some((n) => n.indexOf('Rotina A') === 0), names);
+    check('C24 rotina só-rascunho aparece (merge)',
+      names.some((n) => n === 'Rotina Z — só rascunho'), names);
+    const chips = await evaluate(s.cdp,
+      "Array.from(document.querySelectorAll('.routine-chip')).map((c) => c.textContent.trim())");
+    check('C24 chip de treino em andamento',
+      chips.length === 2 && chips[0] === 'Em andamento', chips);
+
+    await openRoutine(s, 'Rotina A');
+    const r = await read(s);
+    checkEq('C24 blocos renderizados sem rede', r.blocks.length, 3);
+    const row = r.blocks[0].exercises[0].rows[0];
+    check('C24 série restaurada do rascunho', !!row && row.done === true && row.kg === '50', row);
+    check('C24 dia recuperado explícito no toast',
+      !!r.toast.text && r.toast.text.indexOf('Sem conexão') === 0 && r.toast.text.indexOf('2026-10-23') > 0,
+      r.toast);
+    checkEq('C24 progresso offline', r.progress, '1/8 séries');
+
+    await fillSet(s, 0, 0, 0, 'kg', '55');
+    await sleep(600);
+    const draft = await draftForRoutine(s, 1);
+    const entry = draft && draft.sets ? draft.sets['500:0'] : null;
+    check('C24 edição offline persistida no IDB',
+      !!(entry && Number(entry.kg) === 55 && entry.syncedRevision < entry.revision), entry);
+
+    // API volta: converge com o mesmo UUID, sem duplicar.
+    await startMock();
+    await evaluate(s.cdp, "window.dispatchEvent(new Event('online')); 1");
+    await until(async () => {
+      const cur = await mockState();
+      return cur.logs.length === 1 && Number(cur.logs[0].weight) === 55;
+    }, 20000, 'convergência kg 55');
+    const st = await mockState();
+    check('C24 convergiu sem duplicar e com o mesmo UUID',
+      st.logs.length === 1 && st.logs[0].id === firstLogId && st.sessions.length === 1, st);
+  } finally {
+    if (s) await close(s);
+    if (!mockHandle) await startMock();
+  }
+}
+
+async function c25ReabrirClosePending() {
+  console.log('\n== C25 — reabrir treino concluído offline exige novo finish ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+
+    // Offline, edita e conclui: o fechamento fica pendente.
+    await goOffline(s);
+    await fillSet(s, 0, 0, 0, 'kg', '60');
+    await sleep(300);
+    await click(s, '#btn-finish');
+    await waitFor(s.cdp, "!document.querySelector('#screen-summary').hidden", 20000);
+    let draft = await draftForRoutine(s, 1);
+    check('C25 finish offline deixa closePending',
+      !!draft && draft.closePending === true, draft && draft.closePending);
+
+    await click(s, '#btn-summary-ok');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 10000);
+
+    // Reabrir antes de o fechamento drenar descarta o closePending — mesmo
+    // offline, sem depender da API.
+    await openRoutine(s, 'Rotina A');
+    await until(async () => {
+      const cur = await draftForRoutine(s, 1);
+      return !!cur && cur.closePending === false;
+    }, 8000, 'closePending limpo ao reabrir');
+    draft = await draftForRoutine(s, 1);
+    check('C25 reabrir limpa closePending',
+      !!draft && draft.closePending === false, draft && draft.closePending);
+    await goOnline(s);
+
+    // Edição posterior sincroniza, mas não pode fechar nem apagar o rascunho.
+    await fillSet(s, 0, 0, 0, 'reps', '7');
+    await until(async () => {
+      const cur = await mockState();
+      return cur.logs.length === 1 && Number(cur.logs[0].weight) === 60 &&
+        Number(cur.logs[0].repetitions) === 7;
+    }, 20000, 'convergência pós-reabertura');
+    await sleep(800);
+    const st = await mockState();
+    check('C25 sessão NÃO recebeu datetime_end',
+      !st.sessions[0] || !st.sessions[0].datetime_end, st.sessions[0]);
+    checkEq('C25 rascunho continua no aparelho', (await drafts(s)).length, 1);
+    const row = await rowInfo(s, 0);
+    check('C25 série continua marcada na tela', !!row && row.done === true && row.reps === '7', row);
+
+    // Finish explícito agora fecha e apaga.
+    await click(s, '#btn-finish');
+    await waitFor(s.cdp, "!document.querySelector('#screen-summary').hidden", 20000);
+    await until(async () => {
+      const cur = await mockState();
+      return !!cur.sessions[0] && !!cur.sessions[0].datetime_end && (await drafts(s)).length === 0;
+    }, 20000, 'finish explícito fecha e apaga');
+    const fin = await mockState();
+    check('C25 finish explícito fecha sessão e apaga rascunho',
+      !!fin.sessions[0] && !!fin.sessions[0].datetime_end && (await drafts(s)).length === 0, fin);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c26MultiAba() {
+  console.log('\n== C26 — duas abas na mesma rotina sincronizam pelo BroadcastChannel ==');
+  await resetMock();
+  const a = await openSession({ date: '2026-10-23' });
+  let b = null;
+  try {
+    // Aba relacionada: NÃO limpa storage, então herda auth, catálogo e rascunhos.
+    b = await newRelatedSession({
+      cdpPort: CDP_PORT,
+      appPort: APP_PORT,
+      apiBase: API_BASE,
+      isoDate: '2026-10-23'
+    });
+    await waitFor(b.cdp, "document.querySelectorAll('.routine-card').length === 3", 20000);
+
+    await openRoutine(a, 'Rotina A');
+    await openRoutine(b, 'Rotina A');
+
+    // Aba A registra a série; a aba B tem que refletir sem reload manual.
+    await clickSet(a, 0, 0, 0);
+    await until(async () => {
+      const row = await rowInfo(b, 0);
+      return !!row && row.done === true;
+    }, 15000, 'aba B ver a série marcada em A');
+    const rowB = await rowInfo(b, 0);
+    check('C26 aba B recebe a série marcada em A', !!rowB && rowB.done === true, rowB);
+    const toastB = (await read(b)).toast;
+    checkIncludes('C26 aba B avisa que o treino mudou em outra aba', toastB && toastB.text, 'outra aba');
+
+    await until(async () => (await mockState()).logs.length === 1, 12000, '1 log no servidor');
+    const firstLogId = (await mockState()).logs[0].id;
+    check('C26 log criado na aba A tem UUID', isUuid(firstLogId), firstLogId);
+
+    // Aba B edita o kg da mesma série; a aba A tem que refletir.
+    await fillSet(b, 0, 0, 0, 'kg', '55');
+    await until(async () => {
+      const row = await rowInfo(a, 0);
+      return !!row && row.kg === '55';
+    }, 15000, 'aba A ver o kg editado em B');
+    const rowA = await rowInfo(a, 0);
+    checkEq('C26 aba A reflete o kg editado na aba B', rowA && rowA.kg, '55');
+    const toastA = (await read(a)).toast;
+    checkIncludes('C26 aba A avisa que o treino mudou em outra aba', toastA && toastA.text, 'outra aba');
+
+    // As duas abas chamaram queueSync do mesmo rascunho: o servidor não pode
+    // ganhar um segundo log nem regredir o kg para o valor antigo.
+    await until(async () => {
+      const st = await mockState();
+      return st.logs.length === 1 && Number(st.logs[0].weight) === 55;
+    }, 20000, 'convergência do kg entre as abas');
+    await sleep(600);
+    const st = await mockState();
+    checkEq('C26 servidor guarda 1 log depois do sync das duas abas', st.logs.length, 1);
+    check('C26 log mantém o UUID e converge para kg 55',
+      !!st.logs[0] && st.logs[0].id === firstLogId && Number(st.logs[0].weight) === 55, st.logs[0]);
+    checkEq('C26 servidor guarda 1 sessão', st.sessions.length, 1);
+    const draft = await draftForRoutine(a, 1);
+    const keys = draft && draft.sets ? Object.keys(draft.sets) : [];
+    check('C26 rascunho tem 1 entrada sincronizada',
+      keys.length === 1 && draft.sets[keys[0]].serverKnown === true, draft && draft.sets);
+  } finally {
+    if (b) await close(b);
+    await close(a);
+  }
+}
+
+async function c27RefreshToken() {
+  console.log('\n== C27 — refresh de token expirado preserva o treino aberto ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    await clickSet(s, 0, 0, 0);
+    await until(async () => {
+      const cur = await draftForRoutine(s, 1);
+      const entry = cur && cur.sets ? cur.sets['500:0'] : null;
+      return !!entry && entry.serverKnown === true && entry.syncedRevision === entry.revision;
+    }, 15000, 'série confirmada no servidor');
+    const firstLogId = (await mockState()).logs[0].id;
+
+    // Troca só o access por um JWT vencido; refresh/session/user continuam.
+    const expired = await evaluate(s.cdp, `(() => {
+      const b64 = (obj) => btoa(JSON.stringify(obj)).replace(/=+$/, '');
+      const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+      auth.access = b64({ alg: 'none', typ: 'JWT' }) + '.' +
+        b64({ exp: 1000000000, user_id: 1 }) + '.assinatura';
+      localStorage.setItem('treino.auth.v1', JSON.stringify(auth));
+      return auth.access;
+    })()`);
+    check('C27 token salvo fica vencido antes do reload',
+      typeof expired === 'string' && expired.split('.').length === 3, expired);
+
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    checkEq('C27 rotinas recarregam com token vencido', (await read(s)).routines.length, 3);
+
+    // O reload volta para a lista de rotinas; abrir de novo retoma o rascunho.
+    await openRoutine(s, 'Rotina A');
+
+    const refreshes = isPost(await entries(), '/allauth/app/v1/tokens/refresh');
+    checkEq('C27 exatamente 1 pedido de refresh', refreshes.length, 1);
+    checkEq('C27 refresh usa o refresh token salvo',
+      refreshes[0] && refreshes[0].body && refreshes[0].body.refresh_token, 'refresh-token');
+    const stored = await evaluate(s.cdp, "JSON.parse(localStorage.getItem('treino.auth.v1')).access");
+    checkEq('C27 access salvo vira o token novo', stored, await mockToken());
+
+    const kept = await evaluate(s.cdp, `(() => {
+      const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+      return {
+        refresh: auth.refresh,
+        session: auth.session,
+        user: auth.user && auth.user.username
+      };
+    })()`);
+    check('C27 refresh preserva refresh, session e user',
+      !!kept && kept.refresh === 'refresh-token' && kept.session === 'session-token' && !!kept.user, kept);
+
+    const draft = await draftForRoutine(s, 1);
+    const entry = draft && draft.sets ? draft.sets['500:0'] : null;
+    check('C27 rascunho e série sobrevivem ao refresh',
+      !!entry && entry.serverKnown === true && entry.syncedRevision === entry.revision &&
+      Number(entry.kg) === 50, entry);
+
+    await fillSet(s, 0, 0, 0, 'reps', '7');
+    await until(async () => {
+      const cur = await mockState();
+      return cur.logs.length === 1 && Number(cur.logs[0].weight) === 50 &&
+        Number(cur.logs[0].repetitions) === 7;
+    }, 20000, 'edição sincroniza depois do refresh');
+    const st = await mockState();
+    check('C27 edição reusa o mesmo log', st.logs.length === 1 && st.logs[0].id === firstLogId, st.logs);
+    checkEq('C27 servidor guarda 1 sessão', st.sessions.length, 1);
+    checkEq('C27 edição não pede outro refresh',
+      isPost(await entries(), '/allauth/app/v1/tokens/refresh').length, 1);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c14CacheIsolation() {
+  console.log('\n== C14 — ativação do SW isola caches do app ==');
+  const source = fs.readFileSync(path.join(WEBAPP, 'sw.js'), 'utf8');
+  const currentMatch = /const CACHE = '([^']+)'/.exec(source);
+  const current = currentMatch ? currentMatch[1] : null;
+  const alive = new Set(['treino-static-v1', current, 'wger-static-v1'].filter(Boolean));
+  const deleted = [];
+  const listeners = {};
+
+  const sandbox = {
+    URL,
+    self: {
+      location: { href: APP_URL },
+      clients: { claim: () => Promise.resolve() },
+      skipWaiting: () => Promise.resolve(),
+      addEventListener: (type, fn) => { listeners[type] = fn; }
+    },
+    caches: {
+      keys: () => Promise.resolve(Array.from(alive)),
+      delete: (key) => { deleted.push(key); alive.delete(key); return Promise.resolve(true); }
+    }
+  };
+
+  vm.runInNewContext(source, sandbox, { filename: 'sw.js' });
+  const activate = listeners.activate;
+  check('C14 listener de activate registrado', typeof activate === 'function');
+  if (typeof activate !== 'function') return;
+
+  let wait = null;
+  activate({ waitUntil: (promise) => { wait = promise; } });
+  if (!wait) throw new Error('activate não chamou waitUntil');
+  await wait;
+
+  const state = { caches: Array.from(alive), apagados: deleted };
+  check('C14 cache antigo do treino apagado', !alive.has('treino-static-v1'), state);
+  check('C14 cache atual do treino preservado', !!current && alive.has(current), state);
+  check('C14 cache de outro app preservado', alive.has('wger-static-v1'), state);
+}
+
 // ---------------------------------------------------------------- execução
 
 async function main() {
@@ -1025,13 +2081,12 @@ async function main() {
 
   const profile = tempProfile();
   let staticServer = null;
-  let mockServer = null;
   let chrome = null;
 
   try {
     staticServer = await serveStatic(WEBAPP, APP_PORT);
     const started = await mock.start(MOCK_PORT);
-    mockServer = started.server;
+    mockHandle = started.server;
     AUTH.access = started.token;
 
     chrome = await startChrome(chromeBin, CDP_PORT, profile);
@@ -1050,11 +2105,27 @@ async function main() {
     await c9Menu();
     await c10Extended();
     await c11ExtendedMobile();
+    await c12CancelarComFalha();
+    await c13EdicaoFalhaPreservaSujeira();
+    await c14CacheIsolation();
+    await c15LocalFirst();
+    await c16EdicaoConverge();
+    await c17CommitSemResposta();
+    await c18ConcluirTreino();
+    await c19CancelarCascata();
+    await c20MigracaoLegada();
+    await c21CardioTombstone();
+    await c22ConcluirOffline();
+    await c23CancelarFalhaRetry();
+    await c24RecuperacaoOffline();
+    await c25ReabrirClosePending();
+    await c26MultiAba();
+    await c27RefreshToken();
   } finally {
     if (chrome) {
       try { chrome.kill('SIGKILL'); } catch (err) { /* noop */ }
     }
-    if (mockServer) mockServer.close();
+    if (mockHandle) mockHandle.close();
     if (staticServer) staticServer.close();
     try { fs.rmSync(profile, { recursive: true, force: true }); } catch (err) { /* noop */ }
   }

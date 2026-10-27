@@ -1,11 +1,13 @@
 /* Cache-first apenas para os estáticos do app.
  * API, allauth e mídia sempre vão para a rede.
  */
-const CACHE = 'treino-static-v16';
+const CACHE_PREFIX = 'treino-static-';
+const CACHE = 'treino-static-v18';
 const SCOPE = new URL('./', self.location.href).pathname;
 const ASSETS = [
   './',
   './index.html',
+  './db.js',
   './app.js',
   './style.css',
   './manifest.json',
@@ -27,7 +29,9 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys
+        .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+        .map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });

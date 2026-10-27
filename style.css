@@ -311,10 +311,56 @@ button { font: inherit; color: inherit; }
 
 .workout-tools {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
   margin: -4px 0 10px;
 }
 .workout-tools .btn { margin-top: 0; }
+
+.sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.sync-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.sync-status.is-ok .sync-dot { background: var(--accent); }
+.sync-status.is-pending .sync-dot { background: var(--warn); }
+.sync-status.is-syncing .sync-dot {
+  background: var(--blue);
+  animation: sync-pulse 0.9s ease-in-out infinite alternate;
+}
+.sync-status.is-error { color: var(--danger); }
+.sync-status.is-error .sync-dot { background: var(--danger); }
+.sync-status .btn { padding: 4px 10px; font-size: 0.74rem; }
+@keyframes sync-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+
+.storage-error {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + var(--safe-bottom));
+  transform: translateX(-50%);
+  z-index: 90;
+  max-width: calc(100% - 40px);
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+}
 
 .block {
   background: var(--surface);
