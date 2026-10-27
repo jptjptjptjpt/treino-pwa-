@@ -470,6 +470,28 @@ async function gotoApp(page) {
   await waitRoutines(page);
 }
 
+// O app abre a folha de configuração do plano sozinho enquanto o plano não
+// estiver configurado; a sobreposição intercepta cliques de ponteiro nos
+// cenários que não tratam do plano. Fecha pelo botão real ("Agora não") e só
+// espera a abertura por alguns segundos, caso a folha não venha.
+async function dismissPlanSheet(page) {
+  const opened = await until(() => page.evaluate(() => {
+    const sheet = document.querySelector('#plan-config-sheet');
+    return !!sheet && !sheet.hidden;
+  }), 5000, 'folha de configuração do plano').catch(() => null);
+  if (opened) {
+    await page.evaluate(() => {
+      const close = document.querySelector('#plan-config-close');
+      if (close) close.click();
+    });
+  }
+  await page.waitForFunction(() => {
+    const sheet = document.querySelector('#plan-config-sheet');
+    return !sheet || sheet.hidden;
+  }, null, WAIT);
+  return !!opened;
+}
+
 // ---------------------------------------------------------------- cenários
 
 async function scenarioMain(browser, auth) {
@@ -694,6 +716,7 @@ async function scenarioOffline(browser, auth) {
     check('Painel offline visível no estado inicial ("none")',
       !!initial && initial.hidden === false && initial.state === 'none', initial);
 
+    await dismissPlanSheet(page);
     await page.click('#offline-prepare');
     await page.waitForFunction(() => {
       const box = document.querySelector('#offline-panel');
@@ -718,6 +741,255 @@ async function scenarioOffline(browser, auth) {
     checkEq('IndexedDB guarda as 3 cópias preparadas', rows.length, 3, rows);
     check('Cópia da rotina de força tem dia 11, iteração 1 e 3 blocos',
       !!rows[0] && rows[0].dayId === 11 && rows[0].iteration === 1 && rows[0].blocks === 3, rows[0]);
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+/* Plano adaptativo no WebKit: configuração (base na terça, opcional no
+ * sábado), próxima data persistida depois de um reload, check-in pré-treino,
+ * conclusão antecipada com reancoragem e leitura do plano com a rede
+ * desligada. O plano só existe no IndexedDB (não há endpoint para ele), então
+ * esse último passo é o "dashboard offline" possível neste nível. */
+async function scenarioPlan(browser, auth) {
+  console.log('\n== Preflight WebKit — plano adaptativo ==');
+  await resetMock();
+  const context = await newContext(browser, auth);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const pageErrors = watchPageErrors(page);
+
+  const readDash = () => page.evaluate(() => {
+    const box = document.querySelector('#plan-dashboard');
+    const next = document.querySelector('.plan-next');
+    if (!box || !next) return null;
+    const dateNode = next.querySelector('.plan-date');
+    const kindNode = next.querySelector('.plan-kind');
+    return {
+      hidden: box.hidden,
+      date: dateNode ? dateNode.textContent.trim() : '',
+      kind: kindNode ? kindNode.className : '',
+      upcoming: Array.from(document.querySelectorAll('.plan-upcoming li')).map((row) => ({
+        date: (row.querySelector('.plan-upcoming-date') || {}).textContent || '',
+        kind: (row.querySelector('.plan-kind') || {}).className || ''
+      }))
+    };
+  });
+
+  const waitDashFor = (predicate, label) => until(async () => {
+    const dash = await readDash();
+    return dash && predicate(dash) ? dash : false;
+  }, 15000, label);
+
+  const readPlan = () => page.evaluate(async () => {
+    const owner = (new URLSearchParams(location.search).get('api') || location.origin)
+      .replace(/\/+$/, '') + '::' +
+      JSON.parse(localStorage.getItem('treino.auth.v1')).user.username;
+    const plan = await window.TreinoDB.getPlan(owner);
+    if (!plan) return null;
+    return {
+      configured: !!plan.configured,
+      config: plan.config,
+      completions: plan.completions || []
+    };
+  });
+
+  const setValue = (selector, value) => page.evaluate(({ sel, next }) => {
+    const node = document.querySelector(sel);
+    if (!node) return false;
+    node.value = next;
+    node.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }, { sel: selector, next: value });
+
+  const summaryText = () => page.evaluate(() => {
+    const node = document.querySelector('#summary-adaptation');
+    return node ? node.textContent.trim() : '';
+  });
+
+  const waitSummary = () => page.waitForFunction(() => {
+    const screen = document.querySelector('#screen-summary');
+    return !!screen && !screen.hidden;
+  }, null, WAIT);
+
+  const waitWorkout = (namePart) => page.waitForFunction((part) => {
+    if (!document.body || document.body.dataset.screen !== 'screen-workout') return false;
+    const title = document.querySelector('#workout-name');
+    if (!title || title.textContent.indexOf(part) < 0) return false;
+    return document.querySelectorAll('#workout-list .block').length > 0 ||
+      !!document.querySelector('#workout-list .empty');
+  }, namePart, WAIT);
+
+  const waitRoutinesScreen = () => page.waitForFunction(() => {
+    return !!document.body && document.body.dataset.screen === 'screen-routines';
+  }, null, WAIT);
+
+  const draftPre = (draft) => {
+    if (!draft) return null;
+    const record = Array.isArray(draft.idb) ? draft.idb[0] : draft.idb;
+    return record ? record.pre || null : null;
+  };
+
+  try {
+    await gotoApp(page);
+
+    await page.waitForFunction(() => {
+      const sheet = document.querySelector('#plan-config-sheet');
+      return !!sheet && !sheet.hidden;
+    }, null, WAIT);
+    const routineValues = await until(() => page.evaluate(() => {
+      const base = document.querySelector('#plan-base-routine');
+      if (!base || base.options.length < 3) return false;
+      return Array.from(base.options).map((option) => option.value);
+    }), 12000, 'rotinas no seletor do plano');
+    check('Folha do plano abre sozinha com as rotinas carregadas',
+      routineValues.indexOf('1') >= 0 && routineValues.indexOf('2') >= 0, routineValues);
+
+    await page.selectOption('#plan-base-routine', '1');
+    await page.selectOption('#plan-optional-routine', '2');
+    await page.selectOption('#plan-base-weekday', '2');
+    await page.selectOption('#plan-optional-weekday', '6');
+    await setValue('#plan-start-time', '19:30');
+    await setValue('#plan-end-time', '21:45');
+    const formTimes = await page.evaluate(() => ({
+      start: document.querySelector('#plan-start-time').value,
+      end: document.querySelector('#plan-end-time').value
+    }));
+    check('Formulário aceita horário 19:30–21:45', formTimes.start === '19:30' && formTimes.end === '21:45', formTimes);
+
+    await page.click('#plan-config-save');
+    await page.waitForFunction(() => {
+      const sheet = document.querySelector('#plan-config-sheet');
+      return !sheet || sheet.hidden;
+    }, null, WAIT);
+    const first = await waitDashFor((dash) => dash.kind.indexOf('plan-kind-optional') >= 0,
+      'próxima sessão do plano');
+    check('Plano salvo agenda a opcional de sábado (24/10) como próxima',
+      first.hidden === false && first.date.indexOf('24') >= 0, first);
+    check('Próximas datas incluem a base de terça (27/10)',
+      first.upcoming.some((row) => row.kind.indexOf('plan-kind-base') >= 0 && row.date.indexOf('27') >= 0),
+      first.upcoming);
+
+    const saved = await readPlan();
+    check('Plano configurado fica no IndexedDB (rotinas, dias e horários)',
+      !!saved && saved.configured === true &&
+        String(saved.config.baseRoutineId) === '1' &&
+        String(saved.config.optionalRoutineId) === '2' &&
+        saved.config.baseWeekday === 2 && saved.config.optionalWeekday === 6 &&
+        saved.config.startTime === '19:30' && saved.config.endTime === '21:45' &&
+        saved.completions.length === 0,
+      saved && { config: saved.config, conclusoes: saved.completions.length });
+
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitRoutines(page);
+    const reloaded = await waitDashFor((dash) => dash.date.indexOf('24') >= 0, 'próxima data após reload');
+    check('Reload mantém a opcional de 24/10 como próxima',
+      reloaded.kind.indexOf('plan-kind-optional') >= 0, reloaded);
+    const reloadedPlan = await readPlan();
+    check('Reload mantém a configuração do plano e não reabre a folha',
+      !!reloadedPlan && reloadedPlan.configured === true &&
+        String(reloadedPlan.config.baseRoutineId) === '1',
+      reloadedPlan && reloadedPlan.config);
+
+    await page.selectOption('#plan-pre-sleep', 'good');
+    await page.selectOption('#plan-pre-energy', 'okay');
+    await page.click('#plan-start');
+    await waitWorkout('Rotina B');
+    const optName = await page.evaluate(() => {
+      const title = document.querySelector('#workout-name');
+      return title ? title.textContent.trim() : '';
+    });
+    check('Plano inicia a rotina opcional agendada (Rotina B)',
+      optName.indexOf('Rotina B') >= 0, optName);
+
+    const withPre = await until(async () => {
+      const pre = draftPre(await readDraft(page, 2));
+      return pre && pre.sleep === 'good' && pre.energy === 'okay' ? pre : false;
+    }, 12000, 'check-in pré-treino no rascunho').catch(() => null);
+    check('Rascunho guarda o check-in pré-treino (sono bom, energia ok)',
+      !!withPre && withPre.sleep === 'good' && withPre.energy === 'okay', withPre);
+
+    await page.click('#btn-finish');
+    await waitSummary();
+    const cardioAdapt = await summaryText();
+    const planBox = await page.evaluate(() => {
+      const box = document.querySelector('#summary-plan');
+      return !!box && !box.hidden;
+    });
+    check('Resumo trata a opcional de 24/10 como adiantada',
+      planBox && /adiantad/i.test(cardioAdapt), cardioAdapt);
+
+    const afterCardio = await readPlan();
+    const optItem = afterCardio && afterCardio.completions[0];
+    check('Conclusão opcional grava plannedDate 24/10 e o pré-check-in',
+      !!optItem && optItem.kind === 'optional' && optItem.plannedDate === '2026-10-24' &&
+        !!optItem.pre && optItem.pre.sleep === 'good' && optItem.pre.energy === 'okay',
+      optItem);
+
+    await page.click('#btn-summary-ok');
+    await waitRoutinesScreen();
+    const reanchored = await waitDashFor((dash) => dash.date.indexOf('27') >= 0, 'reancoragem para a base');
+    check('Reancoragem leva a próxima para a base de 27/10',
+      reanchored.kind.indexOf('plan-kind-base') >= 0, reanchored);
+
+    await page.click('#plan-start');
+    await waitWorkout('Rotina A');
+    const baseName = await page.evaluate(() => {
+      const title = document.querySelector('#workout-name');
+      return title ? title.textContent.trim() : '';
+    });
+    check('Plano segue com a rotina base (Rotina A) na terça',
+      baseName.indexOf('Rotina A') >= 0, baseName);
+    const clicked = await clickSet(page, 0);
+    check('Série registrada na sessão base fora da data planejada', clicked.ok, clicked);
+    await waitPostLogs(1);
+    await skipRest(page);
+
+    await page.click('#btn-finish');
+    await waitSummary();
+    const baseAdapt = await summaryText();
+    // Sexta 23/10 com base na terça: `nearestPlanned` (tolerância de 4 dias)
+    // escolhe a terça anterior, 20/10, então o app trata a sessão como feita
+    // depois do planejado — e reancora a próxima a partir da data real.
+    check('Resumo da base marca sessão após 20/10 e reancora em 30/10',
+      /depois de/i.test(baseAdapt) && baseAdapt.indexOf('30') >= 0, baseAdapt);
+    const afterBase = await readPlan();
+    const baseItem = afterBase && afterBase.completions.filter((item) => item.kind === 'base')[0];
+    check('Conclusão base grava a ocorrência de 20/10 como base',
+      !!baseItem && baseItem.plannedDate === '2026-10-20' && baseItem.kind === 'base', baseItem);
+
+    await page.click('#btn-summary-ok');
+    await waitRoutinesScreen();
+    const finalDash = await waitDashFor((dash) => dash.date.indexOf('30') >= 0, 'base reancorada em 30/10');
+    check('Dashboard reancora a base para 30/10', finalDash.kind.indexOf('plan-kind-base') >= 0, finalDash);
+
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await waitRoutines(page);
+    const persistedDash = await waitDashFor((dash) => dash.date.indexOf('30') >= 0, 'próxima base após reload');
+    const persistedPlan = await readPlan();
+    check('Reload preserva as duas conclusões e a base em 30/10',
+      persistedDash.kind.indexOf('plan-kind-base') >= 0 &&
+        !!persistedPlan && persistedPlan.completions.length === 2,
+      { dash: persistedDash, conclusoes: persistedPlan ? persistedPlan.completions.length : null });
+
+    await context.setOffline(true);
+    try {
+      const offlineDash = await readDash();
+      const offlinePlan = await readPlan();
+      check('Plano e dashboard seguem legíveis com a rede desligada',
+        !!offlineDash && offlineDash.date.indexOf('30') >= 0 &&
+          !!offlinePlan && offlinePlan.configured === true &&
+          offlinePlan.completions.length === 2,
+        {
+          dash: offlineDash && offlineDash.date,
+          configurado: offlinePlan ? offlinePlan.configured : null
+        });
+    } finally {
+      await context.setOffline(false);
+    }
+
+    const planErrors = pageErrors.filter((message) => /plano|TreinoPlan/i.test(message));
+    check('Nenhum erro de página durante o fluxo do plano', planErrors.length === 0, planErrors);
   } finally {
     await context.close().catch(() => {});
   }
@@ -833,6 +1105,13 @@ async function main() {
       await scenarioMain(browser, auth);
     } catch (err) {
       check('Cenário principal executou até o fim', false,
+        { erro: String(err && err.message ? err.message : err) });
+    }
+
+    try {
+      await scenarioPlan(browser, auth);
+    } catch (err) {
+      check('Cenário do plano adaptativo executou até o fim', false,
         { erro: String(err && err.message ? err.message : err) });
     }
 

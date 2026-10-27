@@ -476,6 +476,7 @@ registre "não exposto" e marque a verificação como bloqueada, não como P).
 | T5 cardio | `____________` | `____________________________` | `____` | `____` | `[ ] S` `[ ] N` |
 | T6 pós-commit | `____________` | `____________________________` | `____` | `____` | `[ ] S` `[ ] N` |
 | T2 migração | `____________` | `____________________________` | `____` | `____` | `[ ] S` `[ ] N` |
+| T14 base adiantada | `____________` | `____________________________` | `____` | `____` | `[ ] S` `[ ] N` |
 
 ### T13 — Preparação explícita do Modo offline
 
@@ -505,6 +506,76 @@ inventar dia/iteração nem depender do servidor.
    respeita a configuração de reduzir movimento do iOS.
    **P/F/N/A:** ☐ P ☐ F ☐ N/A
 
+### T14 — Plano adaptativo: base terça, opcional sábado e reancoragem
+
+**Objetivo:** provar que o plano local (base na terça, opcional no sábado com
+alvo flexível de ~50%) mostra as próximas datas corretas, reancora a base a
+partir do dia em que o treino foi **realmente** concluído (sem duplicar a data
+planejada), persiste por conta após fechar/reabrir o PWA instalado, mantém
+check-ins opcionais e preserva o histórico de treinos ao limpar o bem-estar.
+
+> **Somente dados de teste.** Use a conta de teste aprovada (seção 1) e rotinas
+> de teste; não configure o plano na conta pessoal nem altere rotinas reais.
+> Não registre nomes, e-mails, valores pessoais de sono/energia/esforço/humor
+> nem datas reais de treino nas evidências — use só o necessário para P/F/N/A.
+
+Pré-condição: conta A de teste sem plano configurado e sem treinos/sessões de
+execuções anteriores; duas rotinas de teste distintas (uma para a base, outra
+para a opcional). Para não esperar dias reais, o override de data aprovado do
+build pode ser usado; se não houver, altere a data do aparelho **com a rede
+desligada** e restaure data/hora **automáticas antes de reconectar** (mesmo
+procedimento do T11). Anote na seção 2 que o override foi usado.
+
+1. Abra o **Plano** e configure a rotina base na **terça**, a opcional no
+   **sábado**, o horário usual de início/fim e confirme o alvo flexível de
+   ~50% (na prática, a cada duas semanas).
+   **Esperado:** configuração salva com base = terça e opcional = sábado; o
+   alvo aparece como meta flexível (~50%), não como obrigação ou penalidade;
+   nenhuma sessão/log é criado no wger só por configurar.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+2. Abra **Próximas datas**.
+   **Esperado:** a próxima base é a próxima terça e a próxima opcional é o
+   próximo sábado, cada uma com a rotina e o horário configurados; as datas
+   seguintes aparecem (base a cada 7 dias, opcional a cada 14); nenhuma data
+   inventada e nenhum registro no wger.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+3. Conclua a rotina **base** adiantada, numa **segunda-feira** (data real ou
+   override aprovado), com uma série de teste e rede disponível.
+   **Esperado:** a conclusão é registrada na vaga da base; a terça planejada é
+   **consumida** — não aparece como outra pendência nem gera segunda conclusão;
+   a próxima base passa a ser a **segunda seguinte**, isto é, ~7 dias depois da
+   data **real** (não a terça imediatamente seguinte).
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+4. Ainda na conta A, force o encerramento do PWA instalado (app switcher) e
+   abra pelo ícone; repita a abertura uma segunda vez.
+   **Esperado:** configuração, próximas datas e a conclusão adiantada continuam
+   iguais, escopadas à conta A; a terça consumida **não** ressuscita; nenhuma
+   conclusão/sessão/log duplicado no app nem no wger.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+5. Se houver conta B de teste, entre nela e abra o **Plano**.
+   **Esperado:** a conta B não vê configuração, datas, conclusões nem check-ins
+   da conta A; ao voltar para a conta A, tudo reaparece como estava.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+6. Com o treino da base, registre o **check-in antes** (sono e energia) e, ao
+   concluir, o **check-in depois** (esforço e humor); depois force o
+   encerramento e reabra.
+   **Esperado:** os check-ins ficam associados à conclusão e persistem após
+   reabrir; pular qualquer um deles é permitido e **não** bloqueia iniciar ou
+   concluir o treino; os valores são os informados, sem inventar defaults.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+7. Use **Limpar check-ins** e confirme.
+   **Esperado:** sono/energia/esforço/humor são apagados; a configuração do
+   plano, as próximas datas e a lista de conclusões **permanecem**; o histórico
+   de treinos no wger não muda (mesmas sessões/logs e contagens da seção 5); após
+   fechar e reabrir, os check-ins continuam limpos e nada mais foi apagado.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+8. Ative o modo avião, force o encerramento e abra o PWA pelo ícone.
+   **Esperado:** a agenda do plano (próximas datas, rotina e horário de cada
+   vaga) abre offline, sem tela branca e sem inventar data; uma conclusão
+   registrada offline fica pendente e é enviada **uma única vez** ao reconectar,
+   reancorando a base a partir da data real.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+
 ## 6. Resultados
 
 | ID | Caso | P | F | N/A | Evidência / observação |
@@ -522,6 +593,7 @@ inventar dia/iteração nem depender do servidor.
 | T11 | Isolamento por dia/usuário | ☐ | ☐ | ☐ | |
 | T12 | Logout com pendências | ☐ | ☐ | ☐ | |
 | T13 | Preparação do Modo offline | ☐ | ☐ | ☐ | |
+| T14 | Plano adaptativo: terça/sábado e reancoragem | ☐ | ☐ | ☐ | |
 
 **Resumo:** `____` P · `____` F · `____` N/A · Bloqueios: `________________`
 
@@ -529,7 +601,7 @@ inventar dia/iteração nem depender do servidor.
 
 Aprovar somente se:
 
-- T2, T4, T5, T7, T8, T9, T11, T12 e T13 estiverem **P** (ou N/A aprovado por escrito
+- T2, T4, T5, T7, T8, T9, T11, T12, T13 e T14 estiverem **P** (ou N/A aprovado por escrito
   pelo responsável, quando o caso não for aplicável ao build);
 - T6 estiver **P** ou **N/A justificado** (sem injeção de falha aprovada);
 - não houver perda de dados, falso sucesso, duplicidade de sessão/log, mistura

@@ -1,13 +1,14 @@
-/* Rascunhos e treinos em IndexedDB — PWA sem dependências.
+/* Rascunhos, treinos e planos em IndexedDB — PWA sem dependências.
  * Exposto como window.TreinoDB; nenhum fallback para localStorage.
  */
 (function (global) {
   'use strict';
 
   var DB_NAME = 'treino.pwa.v1';
-  var DB_VERSION = 2;
+  var DB_VERSION = 3;
   var STORE = 'drafts';
   var WORKOUT_STORE = 'workouts';
+  var PLAN_STORE = 'plans';
   var OWNER_INDEX = 'ownerKey';
 
   var db = null;
@@ -46,6 +47,12 @@
           : conn.createObjectStore(WORKOUT_STORE, { keyPath: 'key' });
         if (!workouts.indexNames.contains(OWNER_INDEX)) {
           workouts.createIndex(OWNER_INDEX, 'ownerKey', { unique: false });
+        }
+        var plans = conn.objectStoreNames.contains(PLAN_STORE)
+          ? req.transaction.objectStore(PLAN_STORE)
+          : conn.createObjectStore(PLAN_STORE, { keyPath: 'key' });
+        if (!plans.indexNames.contains(OWNER_INDEX)) {
+          plans.createIndex(OWNER_INDEX, 'ownerKey', { unique: false });
         }
       };
 
@@ -323,6 +330,63 @@
     });
   }
 
+  async function getPlan(key) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(PLAN_STORE, 'readonly');
+      var req = tx.objectStore(PLAN_STORE).get(key);
+      req.onsuccess = function () {
+        resolve(req.result === undefined ? null : req.result);
+      };
+      req.onerror = function () {
+        reject(req.error || new Error('Falha ao ler o plano.'));
+      };
+    });
+  }
+
+  async function putPlan(key, plan) {
+    if (!plan || typeof plan !== 'object') {
+      throw new TypeError('putPlan: o plano precisa ser um objeto.');
+    }
+    return enqueue(key, function () {
+      return open().then(function (conn) {
+        return new Promise(function (resolve, reject) {
+          var record = {};
+          for (var field in plan) {
+            if (Object.prototype.hasOwnProperty.call(plan, field)) record[field] = plan[field];
+          }
+          record.key = key;
+          record.storedAt = Date.now();
+
+          var tx = conn.transaction(PLAN_STORE, 'readwrite');
+          tx.oncomplete = function () { resolve(record); };
+          tx.onerror = function () { reject(tx.error || new Error('Falha ao gravar o plano.')); };
+          tx.onabort = function () {
+            reject(tx.error || new Error('A gravação do plano foi abortada.'));
+          };
+          tx.objectStore(PLAN_STORE).put(record);
+        });
+      });
+    });
+  }
+
+  async function deletePlan(key) {
+    return enqueue(key, function () {
+      return open().then(function (conn) {
+        return new Promise(function (resolve, reject) {
+          var tx = conn.transaction(PLAN_STORE, 'readwrite');
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error || new Error('Falha ao apagar o plano.')); };
+          tx.onabort = function () {
+            reject(tx.error || new Error('A exclusão do plano foi abortada.'));
+          };
+          tx.objectStore(PLAN_STORE).delete(key);
+        });
+      });
+    });
+  }
+
   global.TreinoDB = {
     open: open,
     getDraft: getDraft,
@@ -335,6 +399,9 @@
     deleteWorkout: deleteWorkout,
     listWorkouts: listWorkouts,
     deleteWorkouts: deleteWorkouts,
+    getPlan: getPlan,
+    putPlan: putPlan,
+    deletePlan: deletePlan,
     close: close
   };
 })(window);

@@ -174,6 +174,80 @@
       'help.screen.timer': 'O cronômetro no topo é o tempo total do treino.',
       'help.screen.ex': 'O chip no exercício é o tempo daquele exercício.',
       'help.screen.rest': 'A barra inferior é o descanso regressivo.',
+      'plan.title': 'Seu plano',
+      'plan.phase': 'Agora: condicionamento e saúde · Depois: emagrecimento · Futuro: definição',
+      'plan.settings': 'Configurar',
+      'plan.loading': 'Carregando plano…',
+      'plan.setupTitle': 'Configure seu plano',
+      'plan.setupBody': 'Escolha a rotina base, o cardio opcional e os dias da semana para ver a próxima sessão aqui.',
+      'plan.setupAction': 'Configurar plano',
+      'plan.next': 'Próxima sessão',
+      'plan.kind.base': 'Rotina base',
+      'plan.kind.optional': 'Cardio opcional · meta flexível de 50%',
+      'plan.kind.extra': 'Fora do plano',
+      'plan.window': 'Janela {start}–{end}',
+      'plan.warmup': 'Aquecimento: 5–10 min de mobilidade e caminhada leve antes de começar.',
+      'plan.cardio': 'Cardio alvo: até {min} min em ritmo confortável.',
+      'plan.preTitle': 'Como você está hoje?',
+      'plan.sleep': 'Sono',
+      'plan.sleep.good': 'Bem dormido',
+      'plan.sleep.poor': 'Dormi mal',
+      'plan.energy': 'Energia',
+      'plan.energy.good': 'Disposto',
+      'plan.energy.okay': 'Ok',
+      'plan.energy.tired': 'Cansado',
+      'plan.preNone': 'Prefiro não responder',
+      'plan.preNote': 'Opcional. Sono ruim ou cansaço intenso impedem a progressão automática do alvo de cardio.',
+      'plan.guide.title': 'Antes de treinar',
+      'plan.guide.meal': 'Com 1–2 h de antecedência, faça uma refeição leve e habitual com carboidrato e proteína.',
+      'plan.guide.snack': 'Com pouco tempo e fome, um lanche pequeno e bem tolerado, como banana ou iogurte, já ajuda.',
+      'plan.guide.water': 'Beba água antes, durante e depois do treino.',
+      'plan.guide.sleep': 'Durma de 7 a 9 horas por noite.',
+      'plan.guide.note': 'Orientação geral, não individual. Pare se sentir tontura ou mal-estar e procure um profissional quando precisar.',
+      'plan.start': 'Iniciar rotina',
+      'plan.missingRoutine': 'A rotina deste plano não está disponível. Abra as configurações e escolha outra.',
+      'plan.upcoming': 'Próximas 4 semanas',
+      'plan.clearCheckins': 'Limpar check-ins de bem-estar',
+      'plan.clearCheckinsConfirm': 'Apagar sono, energia, esforço e humor de todos os treinos? As conclusões dos treinos são mantidas.',
+      'plan.clearCheckinsDone': 'Check-ins apagados. Conclusões mantidas.',
+      'plan.configTitle': 'Configurar seu plano',
+      'plan.configIntro': 'Escolha a rotina base, o cardio opcional e os dias da semana. Você pode mudar isso depois.',
+      'plan.baseRoutine': 'Rotina base',
+      'plan.optionalRoutine': 'Cardio opcional',
+      'plan.optionalNone': 'Nenhum',
+      'plan.baseWeekday': 'Dia da rotina base',
+      'plan.optionalWeekday': 'Dia do cardio opcional',
+      'plan.startTime': 'Início',
+      'plan.endTime': 'Fim',
+      'plan.configLater': 'Agora não',
+      'plan.configSave': 'Salvar plano',
+      'plan.configSaved': 'Plano salvo',
+      'plan.sameRoutine': 'Escolha rotinas diferentes para base e cardio.',
+      'plan.badWindow': 'O fim precisa ser depois do início.',
+      'plan.needBase': 'Escolha a rotina base.',
+      'plan.noRoutines': 'Nenhuma rotina disponível. Conecte-se para carregar suas rotinas.',
+      'plan.recovery.title': 'Depois do treino',
+      'plan.recovery.cooldown': 'Faça 5 min de desaceleração e alongamento leve.',
+      'plan.recovery.hydration': 'Beba água ao longo das próximas horas.',
+      'plan.recovery.meal': 'Faça uma refeição normal com proteína e carboidrato.',
+      'plan.recovery.sleep': 'Durma de 7 a 9 horas.',
+      'plan.recovery.safety': 'Pare se sentir dor no peito, tontura ou falta de ar e procure orientação.',
+      'summary.plan.title': 'Depois do treino',
+      'summary.effort': 'Esforço percebido',
+      'summary.effort.none': 'Prefiro não responder',
+      'summary.effort.light': 'Leve',
+      'summary.effort.adequate': 'Adequado',
+      'summary.effort.intense': 'Intenso',
+      'summary.mood': 'Humor depois',
+      'summary.mood.none': 'Prefiro não responder',
+      'summary.mood.better': 'Melhor',
+      'summary.mood.same': 'Igual',
+      'summary.mood.worse': 'Pior',
+      'summary.adapt.extra': 'Este treino não estava na cadência do plano; nada muda nas próximas datas.',
+      'summary.adapt.onTime': 'No plano: próxima sessão em {next}.',
+      'summary.adapt.early': 'Adiantado em relação a {planned}. O plano segue a partir de hoje; próxima sessão em {next}.',
+      'summary.adapt.late': 'Feito depois de {planned}. O plano se ajusta; próxima sessão em {next}.',
+      'summary.plan.saved': 'Check-in salvo',
       'help.close': 'Fechar'
     },
     en: {
@@ -329,6 +403,80 @@
       'help.screen.timer': 'The timer at the top is the total workout time.',
       'help.screen.ex': 'The chip on the exercise is that exercise’s time.',
       'help.screen.rest': 'The bottom bar is the countdown rest timer.',
+      'plan.title': 'Your plan',
+      'plan.phase': 'Now: conditioning and health · Next: weight loss · Later: definition',
+      'plan.settings': 'Set up',
+      'plan.loading': 'Loading plan…',
+      'plan.setupTitle': 'Set up your plan',
+      'plan.setupBody': 'Pick the base routine, the optional cardio and the weekdays to see your next session here.',
+      'plan.setupAction': 'Set up plan',
+      'plan.next': 'Next session',
+      'plan.kind.base': 'Base routine',
+      'plan.kind.optional': 'Optional cardio · flexible 50% target',
+      'plan.kind.extra': 'Off plan',
+      'plan.window': 'Window {start}–{end}',
+      'plan.warmup': 'Warm-up: 5–10 min of mobility and easy walking before you start.',
+      'plan.cardio': 'Cardio target: up to {min} min at a comfortable pace; keep breathing easy enough to talk.',
+      'plan.preTitle': 'How are you today?',
+      'plan.sleep': 'Sleep',
+      'plan.sleep.good': 'Slept well',
+      'plan.sleep.poor': 'Slept badly',
+      'plan.energy': 'Energy',
+      'plan.energy.good': 'Fresh',
+      'plan.energy.okay': 'Okay',
+      'plan.energy.tired': 'Tired',
+      'plan.preNone': 'Rather not say',
+      'plan.preNote': 'Optional. Poor sleep or heavy fatigue prevent the cardio target from progressing automatically.',
+      'plan.guide.title': 'Before you train',
+      'plan.guide.meal': 'With 1–2 h to spare, have a light, familiar meal with carbohydrate and protein.',
+      'plan.guide.snack': 'Short on time and hungry? A small snack you tolerate well, like a banana or yogurt, is enough.',
+      'plan.guide.water': 'Drink water before, during and after the session.',
+      'plan.guide.sleep': 'Sleep 7 to 9 hours a night.',
+      'plan.guide.note': 'General guidance, not individual advice. Stop if you feel dizzy or unwell and seek a professional when needed.',
+      'plan.start': 'Start routine',
+      'plan.missingRoutine': 'This plan’s routine is not available. Open the settings and pick another one.',
+      'plan.upcoming': 'Next 4 weeks',
+      'plan.clearCheckins': 'Clear wellness check-ins',
+      'plan.clearCheckinsConfirm': 'Erase sleep, energy, effort and mood from all workouts? Workout completions are kept.',
+      'plan.clearCheckinsDone': 'Check-ins cleared. Completions kept.',
+      'plan.configTitle': 'Configure your plan',
+      'plan.configIntro': 'Pick the base routine, the optional cardio and the weekdays. You can change this later.',
+      'plan.baseRoutine': 'Base routine',
+      'plan.optionalRoutine': 'Optional cardio',
+      'plan.optionalNone': 'None',
+      'plan.baseWeekday': 'Base routine day',
+      'plan.optionalWeekday': 'Optional cardio day',
+      'plan.startTime': 'Start',
+      'plan.endTime': 'End',
+      'plan.configLater': 'Not now',
+      'plan.configSave': 'Save plan',
+      'plan.configSaved': 'Plan saved',
+      'plan.sameRoutine': 'Pick different routines for base and cardio.',
+      'plan.badWindow': 'The end must be after the start.',
+      'plan.needBase': 'Pick the base routine.',
+      'plan.noRoutines': 'No routines available. Sign in to load your routines.',
+      'plan.recovery.title': 'After the workout',
+      'plan.recovery.cooldown': 'Do 5 min of easy cool-down and light stretching.',
+      'plan.recovery.hydration': 'Drink water over the next few hours.',
+      'plan.recovery.meal': 'Have a normal meal with protein and carbs.',
+      'plan.recovery.sleep': 'Sleep 7 to 9 hours.',
+      'plan.recovery.safety': 'Stop if you feel chest pain, dizziness or shortness of breath and seek guidance.',
+      'summary.plan.title': 'After the workout',
+      'summary.effort': 'Perceived effort',
+      'summary.effort.none': 'Rather not say',
+      'summary.effort.light': 'Light',
+      'summary.effort.adequate': 'Adequate',
+      'summary.effort.intense': 'Intense',
+      'summary.mood': 'Mood afterwards',
+      'summary.mood.none': 'Rather not say',
+      'summary.mood.better': 'Better',
+      'summary.mood.same': 'Same',
+      'summary.mood.worse': 'Worse',
+      'summary.adapt.extra': 'This workout was outside the plan cadence; nothing changes in the next dates.',
+      'summary.adapt.onTime': 'On plan: next session on {next}.',
+      'summary.adapt.early': 'Ahead of {planned}. The plan continues from today; next session on {next}.',
+      'summary.adapt.late': 'Done after {planned}. The plan adjusts; next session on {next}.',
+      'summary.plan.saved': 'Check-in saved',
       'help.close': 'Close'
     },
     es: {
@@ -484,6 +632,80 @@
       'help.screen.timer': 'El cronómetro de arriba es el tiempo total del entrenamiento.',
       'help.screen.ex': 'El chip del ejercicio es el tiempo de ese ejercicio.',
       'help.screen.rest': 'La barra inferior es el descanso regresivo.',
+      'plan.title': 'Tu plan',
+      'plan.phase': 'Ahora: acondicionamiento y salud · Después: adelgazar · Futuro: definición',
+      'plan.settings': 'Configurar',
+      'plan.loading': 'Cargando plan…',
+      'plan.setupTitle': 'Configura tu plan',
+      'plan.setupBody': 'Elige la rutina base, el cardio opcional y los días de la semana para ver la próxima sesión aquí.',
+      'plan.setupAction': 'Configurar plan',
+      'plan.next': 'Próxima sesión',
+      'plan.kind.base': 'Rutina base',
+      'plan.kind.optional': 'Cardio opcional · meta flexible del 50%',
+      'plan.kind.extra': 'Fuera del plan',
+      'plan.window': 'Ventana {start}–{end}',
+      'plan.warmup': 'Calentamiento: 5–10 min de movilidad y caminata suave antes de empezar.',
+      'plan.cardio': 'Cardio objetivo: hasta {min} min a ritmo cómodo.',
+      'plan.preTitle': '¿Cómo estás hoy?',
+      'plan.sleep': 'Sueño',
+      'plan.sleep.good': 'Dormí bien',
+      'plan.sleep.poor': 'Dormí mal',
+      'plan.energy': 'Energía',
+      'plan.energy.good': 'Con ganas',
+      'plan.energy.okay': 'Normal',
+      'plan.energy.tired': 'Cansado',
+      'plan.preNone': 'Prefiero no responder',
+      'plan.preNote': 'Opcional. Dormir mal o mucho cansancio impiden que el objetivo de cardio avance automáticamente.',
+      'plan.guide.title': 'Antes de entrenar',
+      'plan.guide.meal': 'Con 1–2 h de margen, haz una comida ligera y habitual con carbohidrato y proteína.',
+      'plan.guide.snack': 'Si tienes poco tiempo y hambre, un tentempié pequeño que toleres bien, como plátano o yogur, basta.',
+      'plan.guide.water': 'Bebe agua antes, durante y después del entrenamiento.',
+      'plan.guide.sleep': 'Duerme de 7 a 9 horas por noche.',
+      'plan.guide.note': 'Orientación general, no individual. Detente si sientes mareo o malestar y busca a un profesional cuando lo necesites.',
+      'plan.start': 'Iniciar rutina',
+      'plan.missingRoutine': 'La rutina de este plan no está disponible. Abre la configuración y elige otra.',
+      'plan.upcoming': 'Próximas 4 semanas',
+      'plan.clearCheckins': 'Borrar check-ins de bienestar',
+      'plan.clearCheckinsConfirm': '¿Borrar sueño, energía, esfuerzo y humor de todos los entrenamientos? Las conclusiones se mantienen.',
+      'plan.clearCheckinsDone': 'Check-ins borrados. Conclusiones mantenidas.',
+      'plan.configTitle': 'Configurar tu plan',
+      'plan.configIntro': 'Elige la rutina base, el cardio opcional y los días de la semana. Puedes cambiarlo después.',
+      'plan.baseRoutine': 'Rutina base',
+      'plan.optionalRoutine': 'Cardio opcional',
+      'plan.optionalNone': 'Ninguno',
+      'plan.baseWeekday': 'Día de la rutina base',
+      'plan.optionalWeekday': 'Día del cardio opcional',
+      'plan.startTime': 'Inicio',
+      'plan.endTime': 'Fin',
+      'plan.configLater': 'Ahora no',
+      'plan.configSave': 'Guardar plan',
+      'plan.configSaved': 'Plan guardado',
+      'plan.sameRoutine': 'Elige rutinas diferentes para base y cardio.',
+      'plan.badWindow': 'El fin debe ser posterior al inicio.',
+      'plan.needBase': 'Elige la rutina base.',
+      'plan.noRoutines': 'No hay rutinas disponibles. Inicia sesión para cargar tus rutinas.',
+      'plan.recovery.title': 'Después del entrenamiento',
+      'plan.recovery.cooldown': 'Haz 5 min de enfriamiento y estiramientos suaves.',
+      'plan.recovery.hydration': 'Bebe agua durante las próximas horas.',
+      'plan.recovery.meal': 'Haz una comida normal con proteína y carbohidratos.',
+      'plan.recovery.sleep': 'Duerme de 7 a 9 horas.',
+      'plan.recovery.safety': 'Detente si sientes dolor en el pecho, mareo o falta de aire y busca orientación.',
+      'summary.plan.title': 'Después del entrenamiento',
+      'summary.effort': 'Esfuerzo percibido',
+      'summary.effort.none': 'Prefiero no responder',
+      'summary.effort.light': 'Ligero',
+      'summary.effort.adequate': 'Adecuado',
+      'summary.effort.intense': 'Intenso',
+      'summary.mood': 'Humor después',
+      'summary.mood.none': 'Prefiero no responder',
+      'summary.mood.better': 'Mejor',
+      'summary.mood.same': 'Igual',
+      'summary.mood.worse': 'Peor',
+      'summary.adapt.extra': 'Este entrenamiento no seguía la cadencia del plan; nada cambia en las próximas fechas.',
+      'summary.adapt.onTime': 'En el plan: próxima sesión el {next}.',
+      'summary.adapt.early': 'Adelantado respecto a {planned}. El plan sigue desde hoy; próxima sesión el {next}.',
+      'summary.adapt.late': 'Hecho después de {planned}. El plan se ajusta; próxima sesión el {next}.',
+      'summary.plan.saved': 'Check-in guardado',
       'help.close': 'Cerrar'
     }
   };
@@ -556,6 +778,11 @@
     }
     document.documentElement.lang = currentLang().code;
     updateLangButtons();
+    // O dashboard e o resumo são montados em JS: refaz com o novo idioma.
+    if (auth && window.TreinoPlan) {
+      if (document.body.dataset.screen === 'screen-routines') renderPlanDashboard();
+      if (lastPlanCompletionId) renderSummaryPlan(lastPlanCompletionId);
+    }
   }
 
   function setLanguage(code) {
@@ -569,7 +796,7 @@
 
     var screen = document.body.dataset.screen;
     if (screen === 'screen-workout' && view) {
-      startWorkout(view.routine);
+      startWorkout(view.routine, { pre: view.pre || null });
     } else if (screen === 'screen-history') {
       showHistory();
     } else if (screen === 'screen-routines') {
@@ -962,6 +1189,8 @@
       startedAt: w.startedAt,
       sets: w.sets,
       exTimes: w.exTimes,
+      // Check-in pré-treino do plano, para sobreviver a reabrir o rascunho.
+      pre: w.pre || null,
       // Blocos interpretados do dia: permitem renderizar o rascunho sem rede.
       blocks: w.blocks
     };
@@ -1008,6 +1237,556 @@
       if (!byId[id].name && draft.routineName) byId[id].name = draft.routineName;
     });
     return catalog;
+  }
+
+  // ---------- plano adaptativo ----------
+
+  // O plano vive no aparelho (store "plans" do db.js, um registro por
+  // ownerKey). TreinoPlan é o motor puro; aqui só se lê, grava, renderiza e
+  // liga os eventos. Nada de plano na API: conclusão de treino é a única
+  // entrada, e o resto são datas calculadas a partir dela.
+
+  var planState = null;
+  var planOwner = null;
+  var planLoadedOwner = null;
+  var planLoading = null; // { owner, promise }
+  var planSheetDismissed = false;
+  var planSheetAutoOpened = false;
+  var planPre = { sleep: '', energy: '' };
+  var lastPlanCompletionId = null;
+
+  function planApi() {
+    return window.TreinoPlan || null;
+  }
+
+  function ensurePlan() {
+    var api = planApi();
+    if (!api) return null;
+    var owner = planOwner || ownerKey();
+    if (!planState) {
+      planState = api.create(owner);
+      planOwner = owner;
+    }
+    return planState;
+  }
+
+  function planReady() {
+    return !!(planState && planLoadedOwner && planLoadedOwner === ownerKey());
+  }
+
+  function loadPlan(force) {
+    var api = planApi();
+    if (!api || !auth) return Promise.resolve(null);
+    var owner = ownerKey();
+    if (!force && planState && planLoadedOwner === owner) return Promise.resolve(planState);
+    if (planLoading && planLoading.owner === owner) return planLoading.promise;
+
+    var promise = storageReady.then(function () {
+      if (!storageOk || !window.TreinoDB) return api.normalize(null, owner);
+      return TreinoDB.getPlan(owner).then(function (record) {
+        return api.normalize(record, owner);
+      }).catch(function (err) {
+        console.warn('Não foi possível ler o plano salvo.', err);
+        return api.normalize(planLoadedOwner === owner ? planState : null, owner);
+      });
+    }).then(function (plan) {
+      if (planLoading && planLoading.owner === owner) planLoading = null;
+      if (!plan || !auth || ownerKey() !== owner) return null;
+      planState = plan;
+      planOwner = owner;
+      planLoadedOwner = owner;
+      renderPlanDashboard();
+      maybeOpenPlanConfig();
+      return plan;
+    }).catch(function (err) {
+      if (planLoading && planLoading.owner === owner) planLoading = null;
+      console.warn('Não foi possível carregar o plano.', err);
+      return null;
+    });
+
+    planLoading = { owner: owner, promise: promise };
+    return promise;
+  }
+
+  function savePlan() {
+    if (!planApi() || !planState) return Promise.resolve();
+    if (!storageOk || !auth || !window.TreinoDB) return Promise.resolve();
+    var owner = planOwner || ownerKey();
+    return TreinoDB.putPlan(owner, planState).catch(function (err) {
+      showStorageError(err);
+    });
+  }
+
+  // Outra aba ou o retorno ao app: relê só se este dono já tinha plano em tela.
+  function refreshPlan() {
+    if (!auth || !planApi() || planLoadedOwner !== ownerKey()) return;
+    loadPlan(true);
+  }
+
+  function routineById(id) {
+    if (id == null) return null;
+    var pool = routinesCache.length ? routinesCache : loadRoutineCatalog();
+    for (var i = 0; i < pool.length; i++) {
+      if (String(pool[i].id) === String(id)) return pool[i];
+    }
+    return null;
+  }
+
+  function planDateLabel(isoDate) {
+    if (!isoDate) return '';
+    var parts = String(isoDate).split('-').map(Number);
+    if (parts.length !== 3 || !parts[0]) return String(isoDate);
+    var date = new Date(parts[0], parts[1] - 1, parts[2]);
+    return new Intl.DateTimeFormat(uiLocale(), { weekday: 'short', day: '2-digit', month: 'short' }).format(date);
+  }
+
+  function hasPlanCheckins(plan) {
+    if (!plan || !Array.isArray(plan.completions)) return false;
+    return plan.completions.some(function (item) {
+      if (!item) return false;
+      return !!(item.effort || item.mood || (item.pre && (item.pre.sleep || item.pre.energy)));
+    });
+  }
+
+  function currentPlanPre() {
+    if (!planPre.sleep && !planPre.energy) return null;
+    return { sleep: planPre.sleep || null, energy: planPre.energy || null };
+  }
+
+  function planPreSelect(id, label, options, current) {
+    var field = el('label', 'field field-compact');
+    field.appendChild(el('span', null, label));
+    var select = el('select');
+    select.id = id;
+    var none = el('option', null, t('plan.preNone'));
+    none.value = '';
+    select.appendChild(none);
+    options.forEach(function (entry) {
+      var node = el('option', null, entry.label);
+      node.value = entry.value;
+      select.appendChild(node);
+    });
+    select.value = current || '';
+    select.addEventListener('change', function () {
+      if (id === 'plan-pre-sleep') planPre.sleep = select.value;
+      else planPre.energy = select.value;
+    });
+    field.appendChild(select);
+    return field;
+  }
+
+  function renderPlanDashboard() {
+    var box = $('#plan-dashboard');
+    if (!box) return;
+    var api = planApi();
+    if (!auth || !api) {
+      box.hidden = true;
+      var stale = $('#plan-body');
+      if (stale) stale.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+
+    var ready = planReady();
+    var configured = !!(ready && planState.configured);
+
+    var phase = $('#plan-phase');
+    if (phase) {
+      phase.textContent = t('plan.phase');
+      phase.hidden = !configured;
+    }
+    var settings = $('#plan-settings');
+    if (settings) settings.hidden = !configured;
+
+    var body = $('#plan-body');
+    if (!body) return;
+    body.innerHTML = '';
+
+    if (!ready) {
+      body.appendChild(el('p', 'plan-note', t('plan.loading')));
+      return;
+    }
+
+    var plan = planState;
+    if (!plan.configured) {
+      body.appendChild(el('p', 'plan-note', t('plan.setupBody')));
+      var setup = el('button', 'btn btn-primary btn-sm', t('plan.setupAction'));
+      setup.type = 'button';
+      setup.addEventListener('click', openPlanConfig);
+      body.appendChild(setup);
+      return;
+    }
+
+    var today = localDateISO();
+    var next = api.occurrence(plan, 'base', today);
+    if (plan.config.optionalRoutineId != null) {
+      var optional = api.occurrence(plan, 'optional', today);
+      if (optional.date < next.date) next = optional;
+    }
+
+    var nextRoutine = routineById(next.routineId);
+    var nextBox = el('div', 'plan-next');
+    nextBox.appendChild(el('span', 'plan-label', t('plan.next')));
+
+    var head = el('div', 'plan-next-head');
+    head.appendChild(el('span', 'plan-date', planDateLabel(next.date)));
+    head.appendChild(el('span', 'plan-kind plan-kind-' + next.kind, t('plan.kind.' + next.kind)));
+    nextBox.appendChild(head);
+    nextBox.appendChild(el('p', 'plan-routine', nextRoutine
+      ? (nextRoutine.name || t('routines.fallback'))
+      : t('plan.missingRoutine')));
+
+    var meta = el('ul', 'plan-meta');
+    meta.appendChild(el('li', null, t('plan.window', { start: plan.config.startTime, end: plan.config.endTime })));
+    meta.appendChild(el('li', null, t('plan.warmup')));
+    meta.appendChild(el('li', null, t('plan.cardio', { min: api.cardioTarget(plan, next.kind) })));
+    nextBox.appendChild(meta);
+
+    var preBox = el('div', 'plan-pre');
+    preBox.appendChild(el('span', 'plan-label', t('plan.preTitle')));
+    var preFields = el('div', 'plan-pre-fields');
+    preFields.appendChild(planPreSelect('plan-pre-sleep', t('plan.sleep'), [
+      { value: 'good', label: t('plan.sleep.good') },
+      { value: 'poor', label: t('plan.sleep.poor') }
+    ], planPre.sleep));
+    preFields.appendChild(planPreSelect('plan-pre-energy', t('plan.energy'), [
+      { value: 'good', label: t('plan.energy.good') },
+      { value: 'okay', label: t('plan.energy.okay') },
+      { value: 'tired', label: t('plan.energy.tired') }
+    ], planPre.energy));
+    preBox.appendChild(preFields);
+    preBox.appendChild(el('p', 'plan-hint', t('plan.preNote')));
+    nextBox.appendChild(preBox);
+
+    var guide = el('div', 'plan-guide');
+    guide.appendChild(el('span', 'plan-label', t('plan.guide.title')));
+    var guideList = el('ul', 'plan-meta');
+    guideList.appendChild(el('li', null, t('plan.guide.meal')));
+    guideList.appendChild(el('li', null, t('plan.guide.snack')));
+    guideList.appendChild(el('li', null, t('plan.guide.water')));
+    guideList.appendChild(el('li', null, t('plan.guide.sleep')));
+    guide.appendChild(guideList);
+    guide.appendChild(el('p', 'plan-hint', t('plan.guide.note')));
+    nextBox.appendChild(guide);
+
+    var nextKind = next.kind;
+    var start = el('button', 'btn btn-primary btn-block', t('plan.start'));
+    start.type = 'button';
+    start.id = 'plan-start';
+    start.addEventListener('click', function () { planStart(nextKind); });
+    nextBox.appendChild(start);
+    body.appendChild(nextBox);
+
+    var upcoming = api.upcoming(plan, today, 4).filter(function (item) {
+      if (item.kind === 'optional' && plan.config.optionalRoutineId == null) return false;
+      if (item.kind === nextKind && item.date === next.date) return false;
+      var diff = api.diffDays(item.date, today);
+      return diff >= 0 && diff <= 28;
+    });
+    if (upcoming.length) {
+      var wrap = el('div', 'plan-upcoming-wrap');
+      wrap.appendChild(el('span', 'plan-label', t('plan.upcoming')));
+      var list = el('ul', 'plan-upcoming');
+      upcoming.forEach(function (item) {
+        var row = el('li');
+        row.appendChild(el('span', 'plan-upcoming-date', planDateLabel(item.date)));
+        row.appendChild(el('span', 'plan-kind plan-kind-' + item.kind, t('plan.kind.' + item.kind)));
+        var routine = routineById(item.routineId);
+        if (routine && routine.name) row.appendChild(el('span', 'plan-upcoming-name', routine.name));
+        list.appendChild(row);
+      });
+      wrap.appendChild(list);
+      body.appendChild(wrap);
+    }
+
+    if (hasPlanCheckins(plan)) {
+      var clear = el('button', 'btn btn-ghost btn-sm', t('plan.clearCheckins'));
+      clear.type = 'button';
+      clear.addEventListener('click', clearPlanCheckins);
+      body.appendChild(clear);
+    }
+  }
+
+  function weekdayLabel(index) {
+    var probe = new Date(2024, 0, 7); // 2024-01-07 é domingo
+    probe.setDate(probe.getDate() + index);
+    try {
+      return new Intl.DateTimeFormat(uiLocale(), { weekday: 'long' }).format(probe);
+    } catch (e) {
+      return String(index);
+    }
+  }
+
+  function fillWeekdayOptions(select, current) {
+    if (!select) return;
+    select.innerHTML = '';
+    for (var i = 0; i < 7; i++) {
+      var option = el('option', null, weekdayLabel(i));
+      option.value = String(i);
+      select.appendChild(option);
+    }
+    var value = current == null ? 0 : Number(current);
+    select.value = String(Number.isFinite(value) ? value : 0);
+  }
+
+  function routineOptions() {
+    var pool = (routinesCache.length ? routinesCache : loadRoutineCatalog()).slice();
+    pool.sort(function (a, b) {
+      return String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0;
+    });
+    return pool;
+  }
+
+  // O catálogo pode ter ids numéricos; o <select> sempre devolve texto.
+  function routineIdFromValue(value) {
+    if (value == null || value === '') return null;
+    var pool = routineOptions();
+    for (var i = 0; i < pool.length; i++) {
+      if (String(pool[i].id) === String(value)) return pool[i].id;
+    }
+    return value;
+  }
+
+  function fillRoutineOptions() {
+    var baseSel = $('#plan-base-routine');
+    var optSel = $('#plan-optional-routine');
+    if (!baseSel || !optSel) return;
+    var prevBase = baseSel.value;
+    var prevOpt = optSel.value;
+    var plan = ensurePlan();
+    var config = plan ? plan.config : {};
+
+    baseSel.innerHTML = '';
+    optSel.innerHTML = '';
+    var none = el('option', null, t('plan.optionalNone'));
+    none.value = '';
+    optSel.appendChild(none);
+
+    var pool = routineOptions();
+    if (!pool.length) {
+      var empty = el('option', null, t('plan.noRoutines'));
+      empty.value = '';
+      baseSel.appendChild(empty);
+      baseSel.value = '';
+      optSel.value = '';
+      return;
+    }
+
+    var placeholder = el('option', null, '—');
+    placeholder.value = '';
+    baseSel.appendChild(placeholder);
+
+    pool.forEach(function (routine) {
+      var label = routine.name || t('routines.fallback');
+      var baseOption = el('option', null, label);
+      baseOption.value = String(routine.id);
+      baseSel.appendChild(baseOption);
+      var optOption = el('option', null, label);
+      optOption.value = String(routine.id);
+      optSel.appendChild(optOption);
+    });
+
+    var baseValue = prevBase || (config.baseRoutineId != null ? String(config.baseRoutineId) : '');
+    var optValue = prevOpt || (config.optionalRoutineId != null ? String(config.optionalRoutineId) : '');
+    baseSel.value = baseValue;
+    optSel.value = optValue;
+    // Ids que saíram do catálogo não voltam como valor fantasma.
+    if (baseSel.value !== baseValue) baseSel.value = '';
+    if (optSel.value !== optValue) optSel.value = '';
+  }
+
+  function openPlanConfig() {
+    var plan = ensurePlan();
+    if (!plan) return;
+    var error = $('#plan-config-error');
+    if (error) {
+      error.hidden = true;
+      error.textContent = '';
+    }
+    fillRoutineOptions();
+    var config = plan.config || {};
+    var baseSel = $('#plan-base-routine');
+    var optSel = $('#plan-optional-routine');
+    if (baseSel) baseSel.value = config.baseRoutineId != null ? String(config.baseRoutineId) : '';
+    if (optSel) optSel.value = config.optionalRoutineId != null ? String(config.optionalRoutineId) : '';
+    fillWeekdayOptions($('#plan-base-weekday'), config.baseWeekday);
+    fillWeekdayOptions($('#plan-optional-weekday'), config.optionalWeekday);
+    var startInput = $('#plan-start-time');
+    if (startInput) startInput.value = config.startTime || '20:15';
+    var endInput = $('#plan-end-time');
+    if (endInput) endInput.value = config.endTime || '21:45';
+    var sheet = $('#plan-config-sheet');
+    if (sheet) sheet.hidden = false;
+    planSheetDismissed = false;
+    if (baseSel) baseSel.focus();
+  }
+
+  function closePlanConfig(dismissed) {
+    var sheet = $('#plan-config-sheet');
+    if (!sheet || sheet.hidden) return;
+    sheet.hidden = true;
+    if (dismissed) planSheetDismissed = true;
+  }
+
+  function maybeOpenPlanConfig() {
+    if (!auth || !planApi()) return;
+    if (!planReady() || !planState || planState.configured) return;
+    if (planSheetDismissed || planSheetAutoOpened) return;
+    if (document.body.dataset.screen !== 'screen-routines') return;
+    var sheet = $('#plan-config-sheet');
+    if (!sheet || !sheet.hidden) return;
+    planSheetAutoOpened = true;
+    openPlanConfig();
+  }
+
+  function planConfigError(message) {
+    var error = $('#plan-config-error');
+    if (error) {
+      error.textContent = message;
+      error.hidden = false;
+    }
+    var baseSel = $('#plan-base-routine');
+    if (baseSel) baseSel.focus();
+  }
+
+  async function savePlanConfig(ev) {
+    if (ev) ev.preventDefault();
+    var plan = ensurePlan();
+    if (!plan) return;
+
+    var baseSel = $('#plan-base-routine');
+    var optSel = $('#plan-optional-routine');
+    var baseValue = baseSel ? baseSel.value : '';
+    var optValue = optSel ? optSel.value : '';
+    var startInput = $('#plan-start-time');
+    var endInput = $('#plan-end-time');
+    var startTime = startInput ? startInput.value : '';
+    var endTime = endInput ? endInput.value : '';
+
+    if (!routineOptions().length) return planConfigError(t('plan.noRoutines'));
+    if (!baseValue) return planConfigError(t('plan.needBase'));
+    if (optValue && String(optValue) === String(baseValue)) return planConfigError(t('plan.sameRoutine'));
+    if (!startTime || !endTime || startTime >= endTime) return planConfigError(t('plan.badWindow'));
+
+    var baseDay = $('#plan-base-weekday');
+    var optDay = $('#plan-optional-weekday');
+    plan.config.baseRoutineId = routineIdFromValue(baseValue);
+    plan.config.optionalRoutineId = optValue ? routineIdFromValue(optValue) : null;
+    plan.config.baseWeekday = baseDay ? Number(baseDay.value) : 2;
+    plan.config.optionalWeekday = optDay ? Number(optDay.value) : 6;
+    if (!Number.isFinite(plan.config.baseWeekday)) plan.config.baseWeekday = 2;
+    if (!Number.isFinite(plan.config.optionalWeekday)) plan.config.optionalWeekday = 6;
+    plan.config.startTime = startTime;
+    plan.config.endTime = endTime;
+    plan.configured = true;
+    planSheetAutoOpened = true;
+
+    var error = $('#plan-config-error');
+    if (error) error.hidden = true;
+
+    await savePlan();
+    closePlanConfig(false);
+    renderPlanDashboard();
+    toast(t('plan.configSaved'));
+  }
+
+  function planStart(kind) {
+    var api = planApi();
+    var plan = ensurePlan();
+    if (!api || !plan) return;
+    var item = api.occurrence(plan, kind, localDateISO());
+    if (item.routineId == null) {
+      toast(t('plan.missingRoutine'));
+      return;
+    }
+    var routine = routineById(item.routineId);
+    if (!routine) {
+      toast(t('plan.missingRoutine'));
+      return;
+    }
+    startWorkout(routine, { pre: currentPlanPre() }).catch(function (err) {
+      if (err instanceof AuthError) handleError(err);
+      else console.warn('Não foi possível iniciar a rotina do plano.', err);
+    });
+  }
+
+  function renderSummaryPlan(id) {
+    var box = $('#summary-plan');
+    if (!box) return;
+    var api = planApi();
+    if (!id || !api || !planReady()) {
+      box.hidden = true;
+      if (!id || !api) {
+        var adaptNode = $('#summary-adaptation');
+        if (adaptNode) adaptNode.textContent = '';
+        var effortNode = $('#summary-effort');
+        if (effortNode) effortNode.value = '';
+        var moodNode = $('#summary-mood');
+        if (moodNode) moodNode.value = '';
+        var clearNode = $('#summary-clear-checkins');
+        if (clearNode) clearNode.hidden = true;
+      }
+      return;
+    }
+    var plan = planState;
+    var item = null;
+    for (var i = 0; i < plan.completions.length; i++) {
+      if (plan.completions[i] && plan.completions[i].id === id) {
+        item = plan.completions[i];
+        break;
+      }
+    }
+    if (!item) {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+
+    var adapt = api.adaptation(plan, id);
+    var text;
+    if (!adapt || !adapt.plannedDate) {
+      text = t('summary.adapt.extra');
+    } else {
+      var nextDate = adapt.next || api.occurrence(plan, item.kind, localDateISO()).date;
+      // Rótulos pt/es terminam em ponto de abreviação ("out."); sem remover,
+      // a frase fecha com dois pontos.
+      var noTailDot = function (label) { return String(label).replace(/\.$/, ''); };
+      var vars = { planned: noTailDot(planDateLabel(adapt.plannedDate)), next: noTailDot(planDateLabel(nextDate)) };
+      if (adapt.early) text = t('summary.adapt.early', vars);
+      else if (adapt.late) text = t('summary.adapt.late', vars);
+      else text = t('summary.adapt.onTime', vars);
+    }
+    var adaptation = $('#summary-adaptation');
+    if (adaptation) adaptation.textContent = text;
+
+    var effort = $('#summary-effort');
+    if (effort) effort.value = item.effort || '';
+    var mood = $('#summary-mood');
+    if (mood) mood.value = item.mood || '';
+    var clear = $('#summary-clear-checkins');
+    if (clear) clear.hidden = !hasPlanCheckins(plan);
+  }
+
+  function saveSummaryCheckin(field, value) {
+    var api = planApi();
+    if (!api || !lastPlanCompletionId || !planReady()) return;
+    var values = {};
+    values[field] = value || null;
+    api.updateCheckin(planState, lastPlanCompletionId, values);
+    savePlan();
+    renderSummaryPlan(lastPlanCompletionId);
+  }
+
+  function clearPlanCheckins() {
+    var api = planApi();
+    if (!api || !planReady()) return;
+    if (!confirm(t('plan.clearCheckinsConfirm'))) return;
+    api.clearCheckins(planState);
+    planPre = { sleep: '', energy: '' };
+    savePlan();
+    renderPlanDashboard();
+    renderSummaryPlan(lastPlanCompletionId);
+    toast(t('plan.clearCheckinsDone'));
   }
 
   // Converte um rascunho legado (localStorage treino.workout.<routineId>) para
@@ -1211,6 +1990,20 @@
     view = null;
     stopRest();
     releaseWakeLock();
+
+    // O plano pertence ao dono da conta: nada dele fica na tela nem em memória.
+    planState = null;
+    planOwner = null;
+    planLoadedOwner = null;
+    planLoading = null;
+    planSheetDismissed = false;
+    planSheetAutoOpened = false;
+    planPre = { sleep: '', energy: '' };
+    lastPlanCompletionId = null;
+    closePlanConfig(false);
+    renderPlanDashboard();
+    renderSummaryPlan(null);
+
     show('screen-login');
     $('#login-error').hidden = true;
 
@@ -1224,6 +2017,7 @@
 
   function show(id) {
     closePopover();
+    closePlanConfig(false);
     var screens = document.querySelectorAll('.screen');
     for (var i = 0; i < screens.length; i++) {
       screens[i].hidden = screens[i].id !== id;
@@ -1246,6 +2040,7 @@
     var name = user && (user.username || user.email) ? (user.username || user.email) : '';
     $('#user-name').textContent = name;
     storageReady.then(loadDraftsCache).then(loadPreparedCache).then(function () {
+      loadPlan();
       loadRoutines();
       resumePendingSyncs();
     });
@@ -1253,6 +2048,7 @@
 
   function renderRoutines() {
     renderOfflinePanel();
+    renderPlanDashboard();
     var list = $('#routines-list');
     list.innerHTML = '';
 
@@ -1291,6 +2087,7 @@
       var data = await apiJSON('/api/v2/routine/?limit=100&is_template=false');
       routinesCache = data.results || [];
       saveRoutineCatalog(routinesCache);
+      fillRoutineOptions();
       renderRoutines();
     } catch (err) {
       if (err instanceof AuthError) {
@@ -1300,6 +2097,7 @@
       var cached = loadRoutineCatalog();
       if (cached.length) {
         routinesCache = cached;
+        fillRoutineOptions();
         renderRoutines();
         return;
       }
@@ -1524,7 +2322,8 @@
     $('#btn-finish').disabled = true;
   }
 
-  async function startWorkout(routine) {
+  async function startWorkout(routine, opts) {
+    opts = opts || {};
     show('screen-workout');
     $('#workout-tools').hidden = true;
     $('#workout-name').textContent = routine.name || t('workout.title');
@@ -1573,7 +2372,7 @@
         return;
       }
 
-      await openWorkoutFromParsed(routine, dayItem, parsed, {});
+      await openWorkoutFromParsed(routine, dayItem, parsed, opts);
     } catch (err) {
       if (err instanceof AuthError) {
         handleError(err);
@@ -1593,7 +2392,7 @@
             day: { id: recovered.dayId, name: '' },
             iteration: recovered.iteration,
             date: recovered.date
-          }, { blocks: recovered.blocks }, { draft: recovered, recovered: true });
+          }, { blocks: recovered.blocks }, Object.assign({ draft: recovered, recovered: true }, opts));
           return;
         } catch (err3) {
           console.warn('Não foi possível reabrir o rascunho offline.', err3);
@@ -1622,7 +2421,7 @@
             day: { id: prepared.dayId, name: prepared.dayName || '' },
             iteration: prepared.iteration,
             date: prepared.date
-          }, { blocks: prepared.blocks }, { prepared: true });
+          }, { blocks: prepared.blocks }, Object.assign({ prepared: true }, opts));
           return;
         } catch (err5) {
           console.warn('Não foi possível abrir a cópia offline.', err5);
@@ -1892,6 +2691,8 @@
     var reopeningFinished = !!(draft && draft.closePending);
     var needsEnrich = !!(draft && (!draft.routineName ||
       !Array.isArray(draft.blocks) || !draft.blocks.length));
+    // Check-in pré-treino: o do plano tem prioridade, depois o do rascunho.
+    var draftPre = opts.pre || (draft && draft.pre) || null;
 
     view = {
       routine: routine,
@@ -1910,6 +2711,7 @@
       closePending: false,
       revision: draft && draft.revision ? draft.revision : 0,
       startedAt: draft && draft.startedAt ? draft.startedAt : Date.now(),
+      pre: draftPre,
       busy: false
     };
 
@@ -1926,6 +2728,8 @@
     $('#btn-finish').disabled = false;
     if (draft) queueSync(draftKey);
     if (draft && (reopeningFinished || needsEnrich)) persistWorkout();
+    // O check-in vem do plano e precisa sobreviver a um reload no meio da sessão.
+    if (view.pre && !(draft && draft.pre)) persistWorkout();
 
     if (opts.recovered || opts.prepared) toast(t('workout.offlineDay', { date: dayItem.date }));
     else if (draft && draftHasVisibleEntries(view)) toast(t('workout.resumed'));
@@ -3013,12 +3817,36 @@
       if (!entry.deleted) setCount += 1;
     });
 
+    // Plano adaptativo: a conclusão desta sessão entra no plano uma única vez
+    // (o id deriva do rascunho, então reabrir e concluir de novo não duplica).
+    var completionId = null;
+    try {
+      var plan = await loadPlan();
+      if (plan && planApi()) {
+        completionId = 'plan:' + finished.draftKey;
+        planApi().complete(plan, {
+          id: completionId,
+          date: localDateISO(),
+          routineId: finished.routine ? finished.routine.id : null,
+          duration: Math.round(duration / 1000),
+          pending: pending.length > 0,
+          pre: finished.pre || null
+        });
+        lastPlanCompletionId = completionId;
+        planPre = { sleep: '', energy: '' };
+        await savePlan();
+      }
+    } catch (err) {
+      console.warn('Não foi possível registrar a conclusão no plano.', err);
+    }
+
     view = null;
     showSummary(finished.routine, {
       sets: setCount,
       volume: volume,
       duration: duration,
-      pending: pending
+      pending: pending,
+      completionId: completionId
     });
     updateSyncStatus();
     $('#btn-finish').disabled = false;
@@ -3653,6 +4481,8 @@
       list.appendChild(pendingBox);
     }
 
+    lastPlanCompletionId = stats && stats.completionId ? stats.completionId : null;
+    renderSummaryPlan(lastPlanCompletionId);
     show('screen-summary');
   }
 
@@ -3962,10 +4792,27 @@
     $('#help-sheet').addEventListener('click', function (ev) {
       if (ev.target === this) closeHelp();
     });
+    $('#plan-settings').addEventListener('click', openPlanConfig);
+    $('#plan-config-form').addEventListener('submit', savePlanConfig);
+    $('#plan-config-close').addEventListener('click', function () { closePlanConfig(true); });
+    $('#plan-config-sheet').addEventListener('click', function (ev) {
+      if (ev.target === this) closePlanConfig(true);
+    });
+    $('#summary-effort').addEventListener('change', function () {
+      saveSummaryCheckin('effort', this.value);
+    });
+    $('#summary-mood').addEventListener('change', function () {
+      saveSummaryCheckin('mood', this.value);
+    });
+    $('#summary-clear-checkins').addEventListener('click', clearPlanCheckins);
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
         if (!$('#cancel-sheet').hidden) {
           closeCancelSheet();
+          return;
+        }
+        if (!$('#plan-config-sheet').hidden) {
+          closePlanConfig(true);
           return;
         }
         closeHelp();
@@ -3996,6 +4843,7 @@
           tickWorkoutClock();
           queueSync(view.draftKey);
         }
+        refreshPlan();
         resumePendingSyncs();
       }
     });
@@ -4007,6 +4855,7 @@
         if (restState.endAt) renderRest();
         queueSync(view.draftKey);
       }
+      refreshPlan();
       resumePendingSyncs();
     });
 

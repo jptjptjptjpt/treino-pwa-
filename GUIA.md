@@ -71,7 +71,44 @@ Endereço: **https://SEU-DOMINIO/treino/**
 
 ---
 
-## 4. Dicas
+## 4. Plano adaptativo (rotina viva)
+
+- **Configurar**: escolha qual rotina é a **base** (terça) e qual é a **opcional**
+  (sábado), e ajuste o horário de início e fim. A opcional tem alvo flexível de
+  ~50% — na prática, a cada duas semanas; é uma meta, não uma obrigação.
+- **Próximas datas**: a tela mostra a próxima terça e o próximo sábado previstos,
+  com a rotina e o horário de cada um, além das datas seguintes.
+- **Começar antes ou depois**: se você treinar em outro dia ou horário, conclua
+  normalmente. A próxima data base passa a contar 7 dias depois do dia em que
+  você realmente treinou; a opcional, 14 dias. Não existe "sequência perdida"
+  nem penalidade. Um treino muito fora da data prevista é registrado como extra
+  e não altera o plano.
+- **Check-ins opcionais**: antes do treino (sono e energia) e depois (esforço e
+  humor). Pode pular qualquer um — servem para você acompanhar como o plano está
+  encaixando na sua rotina, não para liberar ou bloquear treinos.
+- **Limpar dados de bem-estar**: use **Limpar check-ins** para apagar
+  sono/energia/esforço/humor registrados no plano. A configuração do plano e o
+  histórico de treinos no wger não são alterados.
+- **Offline**: configuração, datas e check-ins ficam no aparelho (IndexedDB),
+  separados por conta. Dá para consultar o plano e registrar offline; os dados
+  são sincronizados quando a conexão voltar.
+
+---
+
+## 5. Aquecimento, alimentação e recuperação
+
+- **Antes do treino**: faça 5–10 minutos de aquecimento geral (caminhada ou
+  bicicleta leve, mobilidade) e use as primeiras séries com carga mais leve.
+- **Comida**: uma refeição leve 1–2 horas antes costuma ajudar; beba água durante
+  o treino e, depois, faça uma refeição normal com proteína e carboidrato. O app
+  não conta calorias nem prescreve dieta — são orientações gerais.
+- **Sono e bem-estar**: durma bem e respeite os dias de descanso. Se sentir dor
+  aguda, tontura ou mal-estar, pare o treino e procure orientação profissional.
+  O app não substitui médico, nutricionista ou educador físico.
+
+---
+
+## 6. Dicas
 
 - Online, as alterações são enviadas ao servidor automaticamente. Offline, elas
   ficam pendentes no aparelho até a conexão voltar — confira o indicador de sync.

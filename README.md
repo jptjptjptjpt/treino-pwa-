@@ -38,6 +38,24 @@ the browser, and it behaves like a native app.
 - **Offline preparation** — a first-screen control downloads each routine's
   selected day and exercises in advance, with per-routine readiness and failure
   reporting. Prepared routines open without network even before a draft exists.
+- **Living local plan** — a plan layered on top of wger: a Tuesday **base**
+  session and an optional Saturday session with a flexible target of roughly
+  half the weeks (an every-other-week cadence, not an obligation). Choose the
+  routine for each slot and the usual start/end time; the home screen shows the
+  upcoming dates.
+- **Dates that follow what you actually did** — finishing early or late
+  re-anchors the next base or optional date from the day you really trained.
+  Sessions close to the planned date count for that slot; anything further away
+  is recorded as extra. Nothing is marked failed and there are no punitive
+  streaks.
+- **Per-account plan and check-ins** — plan configuration, upcoming dates and
+  optional pre/post check-ins (sleep, energy, effort, mood) live in IndexedDB
+  under the signed-in account, so they survive reloads and work offline.
+  Check-ins are optional and can be cleared without touching workout history in
+  wger.
+- **Warm-up and wellness guidance** — a general warm-up note plus non-medical
+  reminders about food, sleep and how you feel before and after training. No
+  calorie targets and no medical claims or diagnosis.
 - **Three languages** — pt-BR, English and Spanish, including exercise names
   from wger translations with pt-BR fallback.
 - **Light theme** and a bottom-sheet UI tuned for phones.
@@ -78,7 +96,7 @@ Copy the static files to the web root of that path:
 
 ```sh
 sudo mkdir -p /var/www/treino
-sudo cp -r index.html app.js style.css manifest.json sw.js icons /var/www/treino/
+sudo cp -r index.html app.js plan.js style.css manifest.json sw.js icons /var/www/treino/
 ```
 
 Then add a location block to the nginx site that already serves wger:
@@ -93,6 +111,10 @@ location /treino/ {
 No rewrite of the API path is needed: `/api/` and `/allauth/` keep going to
 wger on the same origin, and the service worker only intercepts the app's own
 static assets (its scope is the directory it is served from).
+
+`plan.js` is the local plan engine (plain date arithmetic, no dependencies). It
+is a static asset served next to `app.js`, so copy it with the rest of the files
+above; nothing needs to be built or configured for it.
 
 Reload nginx, open `https://wger.example.com/treino/`, and log in with your wger
 credentials. Install it from the browser menu ("Install app" on Chrome for
@@ -116,7 +138,9 @@ Requirements: Node 18+ and Chromium/Chrome on `PATH` (override with
 `CHROMIUM=/path/to/binary`). The run exits `0` only when every check passes.
 Coverage includes the workout flows, UUID-based synchronization, IndexedDB draft
 recovery, injected network failures, cancellation, i18n, mobile/desktop layout,
-and service-worker cache isolation.
+and service-worker cache isolation. The plan's date arithmetic and re-anchoring
+rules are pure functions in `plan.js`; `node tests/plan-engine.js` exercises
+them without a browser and can be run on its own.
 
 An optional Safari-engine preflight uses Playwright WebKit as development-only
 tooling (the app and core suite still need no npm dependencies):

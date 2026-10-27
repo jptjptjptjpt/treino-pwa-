@@ -38,7 +38,7 @@ Portas (todas em `127.0.0.1`, sobrescrevíveis por variável de ambiente):
 
 O perfil do Chromium é um diretório temporário criado a cada execução e apagado
 no `finally`, junto com o processo do navegador e os dois servidores. Uma
-execução completa leva cerca de 20 s.
+execução completa leva cerca de 1 min.
 
 ## Como está organizado
 
@@ -46,7 +46,7 @@ execução completa leva cerca de 20 s.
 |---|---|
 | `lib.js` | infraestrutura: servidor estático, descoberta e subida do Chromium, cliente CDP mínimo, relógio fixo, criação/fechamento de aba, `evaluate`/`waitFor` e o contador de verificações |
 | `mock.js` | mock da API: rotinas, sequências computadas, traduções, logs e endpoints de controle (`/__log`, `/__reset`, `/__fail`) |
-| `run.js` | os cenários (`c0Login` … `c31OfflineI18nLayout`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
+| `run.js` | os cenários (`c0Login` … `c34PlanoLayoutI18n`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
 
 ### Mock da API
 
@@ -136,6 +136,9 @@ uma aba relacionada sem limpar o armazenamento compartilhado.
 | `C29` | animação `sync-complete` só na transição `syncing → ok`, com remoção automática e sem reexecução em updates repetidos |
 | `C30` | cold start sem API: abrir força/cardio/descanso preparados sem rascunho e registrar no dia/iteração corretos |
 | `C31` | painel offline em inglês/espanhol e sem overflow em 360 px |
+| `C32` | plano adaptativo: defaults terça/sábado 20:15–21:45 no primeiro uso, plano persistido por dono (sem vazar para outro usuário), próximas datas, check-ins de pré-sono/energia e esforço/humor em uma única conclusão idempotente ao reabrir, cardio que não progride com treino intenso e sono ruim, limpar bem-estar preservando a conclusão, e painel após reload |
+| `C33` | conclusão adiantada consome a data planejada e a próxima base conta da data real + 7; dashboard e folha de configuração abrem offline após reload, com salvamento local refletido no painel |
+| `C34` | painel do plano a 360 px (dashboard e folha sem overflow) e renderização em inglês e espanhol, incluindo a sessão opcional de cardio |
 
 ## WebKit e iPhone
 

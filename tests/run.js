@@ -603,6 +603,155 @@ async function openCold(isoDate) {
   return { cdp: cdp, targetId: target.id, ws: ws };
 }
 
+/* Plano adaptativo: leituras e ações usadas por C32–C34. */
+
+/* Mesmo formato de data do painel (weekday curto, dia, mês curto). */
+function planDateLabel(iso, locale) {
+  return new Intl.DateTimeFormat(locale || 'pt-BR', {
+    weekday: 'short', day: '2-digit', month: 'short'
+  }).format(new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))));
+}
+
+/* Plano salvo no IndexedDB para um dono (padrão: o dono da aba). */
+async function planRecord(session, owner) {
+  return evaluate(session.cdp, `(async () => {
+    const key = ${JSON.stringify(owner || '')} || (new URLSearchParams(location.search).get('api') || location.origin)
+      .replace(/\\/+$/, '') + '::' + JSON.parse(localStorage.getItem('treino.auth.v1')).user.username;
+    const record = await window.TreinoDB.getPlan(key);
+    return { owner: key, record: record || null };
+  })()`);
+}
+
+async function planDashboard(session) {
+  return evaluate(session.cdp, `(() => {
+    const q = (sel) => document.querySelector(sel);
+    const txt = (sel) => { const n = q(sel); return n ? n.textContent.replace(/\\s+/g, ' ').trim() : null; };
+    const kind = q('.plan-next .plan-kind');
+    const metaList = q('.plan-next .plan-meta');
+    return {
+      visible: !!q('#plan-dashboard') && !q('#plan-dashboard').hidden,
+      title: txt('#plan-dashboard-title'),
+      phaseHidden: q('#plan-phase') ? q('#plan-phase').hidden : null,
+      settingsHidden: q('#plan-settings') ? q('#plan-settings').hidden : null,
+      nextDate: txt('.plan-next .plan-date'),
+      kind: kind ? kind.textContent.trim() : null,
+      routine: txt('.plan-routine'),
+      meta: metaList ? Array.from(metaList.querySelectorAll('li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim()) : [],
+      start: txt('#plan-start'),
+      startVisible: !!q('#plan-start'),
+      upcoming: Array.from(document.querySelectorAll('.plan-upcoming li')).map((li) => {
+        const date = li.querySelector('.plan-upcoming-date');
+        return (date ? date.textContent : li.textContent).replace(/\\s+/g, ' ').trim();
+      }),
+      optionalRows: document.querySelectorAll('.plan-upcoming .plan-kind-optional').length,
+      preSleep: q('#plan-pre-sleep') ? q('#plan-pre-sleep').value : null,
+      preEnergy: q('#plan-pre-energy') ? q('#plan-pre-energy').value : null,
+      setup: txt('.plan-note'),
+      sheets: document.querySelectorAll('#plan-config-sheet').length
+    };
+  })()`);
+}
+
+async function planConfigSheet(session) {
+  return evaluate(session.cdp, `(() => {
+    const q = (sel) => document.querySelector(sel);
+    const sheet = q('#plan-config-sheet');
+    return {
+      hidden: sheet ? sheet.hidden : null,
+      count: document.querySelectorAll('#plan-config-sheet').length,
+      title: q('#plan-config-title') ? q('#plan-config-title').textContent.trim() : null,
+      baseOptions: q('#plan-base-routine') ? q('#plan-base-routine').options.length : -1,
+      optOptions: q('#plan-optional-routine') ? q('#plan-optional-routine').options.length : -1,
+      base: q('#plan-base-routine') ? q('#plan-base-routine').value : null,
+      opt: q('#plan-optional-routine') ? q('#plan-optional-routine').value : null,
+      baseWeekday: q('#plan-base-weekday') ? q('#plan-base-weekday').value : null,
+      optWeekday: q('#plan-optional-weekday') ? q('#plan-optional-weekday').value : null,
+      start: q('#plan-start-time') ? q('#plan-start-time').value : null,
+      end: q('#plan-end-time') ? q('#plan-end-time').value : null,
+      error: q('#plan-config-error') && !q('#plan-config-error').hidden ? q('#plan-config-error').textContent.trim() : null,
+      focused: document.activeElement ? document.activeElement.id : null
+    };
+  })()`);
+}
+
+async function setPlanConfig(session, values) {
+  await evaluate(session.cdp, `(() => {
+    const v = ${JSON.stringify(values || {})};
+    const set = (sel, val) => {
+      const n = document.querySelector(sel);
+      if (!n) return;
+      n.value = String(val);
+      n.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    if (v.base !== undefined) set('#plan-base-routine', v.base);
+    if (v.opt !== undefined) set('#plan-optional-routine', v.opt);
+    if (v.baseWeekday !== undefined) set('#plan-base-weekday', v.baseWeekday);
+    if (v.optWeekday !== undefined) set('#plan-optional-weekday', v.optWeekday);
+    if (v.start !== undefined) set('#plan-start-time', v.start);
+    if (v.end !== undefined) set('#plan-end-time', v.end);
+    const btn = document.querySelector('#plan-config-save');
+    if (btn) btn.click();
+    return 1;
+  })()`);
+}
+
+async function setPlanPre(session, sleepValue, energy) {
+  await evaluate(session.cdp, `(() => {
+    const set = (sel, val) => {
+      const n = document.querySelector(sel);
+      if (!n) throw new Error('sem ' + sel);
+      n.value = val;
+      n.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    set('#plan-pre-sleep', ${JSON.stringify(sleepValue)});
+    set('#plan-pre-energy', ${JSON.stringify(energy)});
+    return 1;
+  })()`);
+}
+
+async function planSummary(session) {
+  return evaluate(session.cdp, `(() => {
+    const q = (sel) => document.querySelector(sel);
+    const txt = (sel) => { const n = q(sel); return n ? n.textContent.replace(/\\s+/g, ' ').trim() : null; };
+    return {
+      visible: !q('#screen-summary').hidden,
+      planVisible: !q('#summary-plan').hidden,
+      adaptation: txt('#summary-adaptation'),
+      effort: q('#summary-effort') ? q('#summary-effort').value : null,
+      mood: q('#summary-mood') ? q('#summary-mood').value : null,
+      clearVisible: q('#summary-clear-checkins') ? !q('#summary-clear-checkins').hidden : null
+    };
+  })()`);
+}
+
+async function finishWorkout(session) {
+  await waitFor(session.cdp, "!document.querySelector('#btn-finish').disabled", 20000);
+  await evaluate(session.cdp, 'window.confirm = function () { return true; }; 1');
+  await click(session, '#btn-finish');
+  try {
+    await waitFor(session.cdp, "!document.querySelector('#screen-summary').hidden", 25000);
+  } catch (err) {
+    const dump = await evaluate(session.cdp, `(() => ({
+      screen: document.body.dataset.screen,
+      finishDisabled: document.querySelector('#btn-finish').disabled,
+      summaryHidden: document.querySelector('#screen-summary').hidden,
+      toast: document.querySelector('#toast').hidden ? null : document.querySelector('#toast').textContent.trim()
+    }))()`);
+    throw new Error('resumo não abriu após concluir: ' + JSON.stringify(dump));
+  }
+}
+
+/* Inicia a rotina do painel e só devolve quando a lista de séries renderizou
+ * (ou a tela mostrou um estado vazio/descanso). */
+async function startPlanWorkout(session) {
+  await click(session, '#plan-start');
+  await waitFor(session.cdp,
+    "document.body.dataset.screen === 'screen-workout' && " +
+    "(document.querySelectorAll('#workout-list .block').length > 0 || " +
+    "!!document.querySelector('#workout-list .empty'))", 20000);
+  await sleep(250);
+}
+
 // ---------------------------------------------------------------- cenários
 
 async function c0Login() {
@@ -2307,6 +2456,311 @@ async function c31OfflineI18nLayout() {
   }
 }
 
+/* Troca o usuário logado no mesmo aparelho sem abrir outra sessão (abrir
+ * sessão nova limparia o IndexedDB; aqui o que interessa é o plano por dono). */
+async function switchOwner(session, username) {
+  await evaluate(session.cdp, `(() => {
+    const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+    auth.user.username = ${JSON.stringify(username)};
+    localStorage.setItem('treino.auth.v1', JSON.stringify(auth));
+    return 1;
+  })()`);
+  await reload(session, "document.querySelectorAll('.routine-card').length === 3");
+}
+
+async function c32PlanoAdaptativo() {
+  console.log('\n== C32 — plano adaptativo: defaults, datas, check-ins e cardio ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23', user: 'plano-c32' });
+  const ownerBase = API_BASE.replace(/\/+$/, '');
+  try {
+    await waitFor(s.cdp, "!document.querySelector('#plan-dashboard').hidden", 20000);
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+
+    let d = await planDashboard(s);
+    let sheet = await planConfigSheet(s);
+    check('C32 painel do plano visível no primeiro uso', d.visible === true, d);
+    checkIncludes('C32 primeiro uso convida a configurar', d.setup, 'Escolha a rotina base');
+    checkEq('C32 folha de configuração abre sozinha', sheet.hidden, false);
+    checkEq('C32 título da folha', sheet.title, 'Configurar seu plano');
+    checkEq('C32 catálogo de rotinas na folha', sheet.baseOptions, 4);
+    check('C32 padrões terça/sábado 20:15–21:45',
+      sheet.baseWeekday === '2' && sheet.optWeekday === '6' &&
+      sheet.start === '20:15' && sheet.end === '21:45', sheet);
+    checkEq('C32 foco no seletor de rotina base', sheet.focused, 'plan-base-routine');
+
+    await setPlanConfig(s, { base: '1', opt: '' });
+    await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
+    await until(async () => {
+      const cur = await planRecord(s);
+      return !!(cur.record && cur.record.configured === true);
+    }, 12000, 'plano configurado persistido');
+
+    const rec = await planRecord(s);
+    checkEq('C32 plano gravado sob o dono da conta', rec.owner, ownerBase + '::plano-c32');
+    check('C32 configuração salva com rotina base e sem cardio',
+      rec.record.configured === true && String(rec.record.config.baseRoutineId) === '1' &&
+      rec.record.config.optionalRoutineId === null, rec.record.config);
+
+    d = await planDashboard(s);
+    checkEq('C32 próxima sessão é a terça seguinte', d.nextDate, planDateLabel('2026-10-27'));
+    checkEq('C32 tipo da próxima sessão', d.kind, 'Rotina base');
+    checkEq('C32 rotina da próxima sessão', d.routine, 'Rotina A — Força');
+    check('C32 janela, aquecimento e cardio no painel',
+      d.meta[0] === 'Janela 20:15–21:45' && /5–10 min/.test(d.meta[1] || '') &&
+      /até 10 min/.test(d.meta[2] || ''), d.meta);
+    checkEq('C32 botão de iniciar rotina', d.start, 'Iniciar rotina');
+    check('C32 painel configurado mostra fase, ajustes e início',
+      d.phaseHidden === false && d.settingsHidden === false && d.startVisible === true, d);
+    check('C32 lista as próximas datas',
+      d.upcoming.length === 3 &&
+      d.upcoming.join(' | ') === [planDateLabel('2026-11-03'), planDateLabel('2026-11-10'),
+        planDateLabel('2026-11-17')].join(' | '), d.upcoming);
+    checkEq('C32 sem linha de cardio opcional', d.optionalRows, 0);
+
+    // Outro usuário no mesmo aparelho não herda o plano configurado.
+    await switchOwner(s, 'plano-c32-outro');
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    d = await planDashboard(s);
+    checkIncludes('C32 outro dono recomeça sem plano', d.setup, 'Escolha a rotina base');
+    checkEq('C32 outro dono não vê botão de iniciar', d.startVisible, false);
+    const outro = await planRecord(s, ownerBase + '::plano-c32-outro');
+    check('C32 plano não vaza para outro dono',
+      outro.record === null || outro.record.configured === false, outro.record && outro.record.configured);
+
+    await switchOwner(s, 'plano-c32');
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+    d = await planDashboard(s);
+    check('C32 plano configurado volta ao dono original',
+      d.nextDate === planDateLabel('2026-10-27') && d.settingsHidden === false, d);
+    checkEq('C32 folha não reabre com plano pronto', (await planConfigSheet(s)).hidden, true);
+
+    await setPlanPre(s, 'poor', 'tired');
+    d = await planDashboard(s);
+    check('C32 bem-estar de pré-treino na tela',
+      d.preSleep === 'poor' && d.preEnergy === 'tired', { preSleep: d.preSleep, preEnergy: d.preEnergy });
+
+    await startPlanWorkout(s);
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, 'primeiro log do plano');
+    await finishWorkout(s);
+
+    const sum = await planSummary(s);
+    check('C32 resumo mostra o bloco do plano', sum.visible === true && sum.planVisible === true, sum);
+    check('C32 resumo marca a conclusão atrasada',
+      /depois de/.test(sum.adaptation || '') &&
+      (sum.adaptation || '').indexOf(planDateLabel('2026-10-20').replace(/\.$/, '')) >= 0, sum.adaptation);
+    checkEq('C32 esforço ainda não informado', sum.effort, '');
+
+    let item = (await planRecord(s)).record.completions;
+    check('C32 conclusão única com data planejada e pré-sono/energia',
+      item.length === 1 && item[0].kind === 'base' && item[0].plannedDate === '2026-10-20' &&
+      item[0].date === '2026-10-23' && item[0].pending === false &&
+      !!item[0].pre && item[0].pre.sleep === 'poor' && item[0].pre.energy === 'tired', item);
+
+    await evaluate(s.cdp, `(() => {
+      const eff = document.querySelector('#summary-effort');
+      eff.value = 'intense';
+      eff.dispatchEvent(new Event('change', { bubbles: true }));
+      const mood = document.querySelector('#summary-mood');
+      mood.value = 'worse';
+      mood.dispatchEvent(new Event('change', { bubbles: true }));
+      return 1;
+    })()`);
+    await until(async () => {
+      const cur = await planRecord(s);
+      const first = cur.record && cur.record.completions[0];
+      return !!(first && first.effort === 'intense' && first.mood === 'worse');
+    }, 12000, 'esforço e humor salvos');
+    item = (await planRecord(s)).record.completions;
+    checkEq('C32 esforço e humor na mesma conclusão', item.length, 1);
+
+    await click(s, '#btn-summary-ok');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 10000);
+    d = await planDashboard(s);
+    checkEq('C32 próxima base conta da data real', d.nextDate, planDateLabel('2026-10-30'));
+    check('C32 cardio não progride com esforço intenso e sono ruim',
+      /até 10 min/.test(d.meta[2] || ''), d.meta[2]);
+    const target = await evaluate(s.cdp, `(async () => {
+      const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+      const owner = (new URLSearchParams(location.search).get('api') || location.origin)
+        .replace(/\\/+$/, '') + '::' + auth.user.username;
+      const record = await window.TreinoDB.getPlan(owner);
+      return window.TreinoPlan.cardioTarget(record, 'base');
+    })()`);
+    checkEq('C32 alvo de cardio do motor', target, 10);
+
+    // Reabrir o mesmo treino e concluir de novo não cria segunda conclusão.
+    await startPlanWorkout(s);
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 2, 12000, 'segundo log do plano');
+    await finishWorkout(s);
+    const sum2 = await planSummary(s);
+    check('C32 reabrir preserva os check-ins salvos',
+      sum2.effort === 'intense' && sum2.mood === 'worse' && sum2.clearVisible === true, sum2);
+    item = (await planRecord(s)).record.completions;
+    check('C32 conclusão idempotente ao reabrir o mesmo treino',
+      item.length === 1 && item[0].effort === 'intense' &&
+      !!item[0].pre && item[0].pre.sleep === 'poor', item);
+
+    await click(s, '#summary-clear-checkins');
+    await until(async () => {
+      const cur = await planRecord(s);
+      const first = cur.record && cur.record.completions[0];
+      return !!(first && first.pre === null && first.effort === null && first.mood === null);
+    }, 12000, 'check-ins apagados');
+    item = (await planRecord(s)).record.completions;
+    checkEq('C32 limpar bem-estar preserva a conclusão', item.length, 1);
+    const sum3 = await planSummary(s);
+    check('C32 check-ins limpos somem do resumo',
+      sum3.clearVisible === false && sum3.effort === '' && sum3.mood === '', sum3);
+
+    await click(s, '#btn-summary-ok');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 10000);
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+    d = await planDashboard(s);
+    check('C32 plano sobrevive ao reload',
+      d.nextDate === planDateLabel('2026-10-30') && /até 10 min/.test(d.meta[2] || '') &&
+      d.settingsHidden === false, d);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c33PlanoAdiantadoOffline() {
+  console.log('\n== C33 — conclusão adiantada e painel/config offline ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23', user: 'plano-c33' });
+  try {
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await setPlanConfig(s, { base: '1', opt: '', baseWeekday: '1' });
+    await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
+
+    let d = await planDashboard(s);
+    checkEq('C33 próxima base é a segunda planejada', d.nextDate, planDateLabel('2026-10-26'));
+
+    await startPlanWorkout(s);
+    await clickSet(s, 0, 0, 0);
+    await until(async () => (await mockState()).logs.length === 1, 12000, 'primeiro log do plano');
+    await finishWorkout(s);
+
+    const sum = await planSummary(s);
+    check('C33 resumo marca a conclusão adiantada',
+      /Adiantado em relação a/.test(sum.adaptation || '') &&
+      (sum.adaptation || '').indexOf(planDateLabel('2026-10-26').replace(/\.$/, '')) >= 0, sum.adaptation);
+    let item = (await planRecord(s)).record.completions;
+    check('C33 conclusão consome a data planejada',
+      item.length === 1 && item[0].plannedDate === '2026-10-26' && item[0].date === '2026-10-23', item);
+
+    await click(s, '#btn-summary-ok');
+    await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 10000);
+    d = await planDashboard(s);
+    checkEq('C33 próxima base reinicia pela data real + 7', d.nextDate, planDateLabel('2026-10-30'));
+    checkEq('C33 sem linha de cardio opcional', d.optionalRows, 0);
+    checkEq('C33 rascunho apagado após concluir', (await drafts(s)).length, 0);
+
+    await click(s, '#offline-prepare');
+    await waitFor(s.cdp, "document.querySelector('#offline-panel').dataset.state === 'ready'", 25000);
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    await until(async () => evaluate(s.cdp, '!!navigator.serviceWorker.controller'), 15000, 'SW controlando a aba');
+
+    await goOffline(s);
+    try {
+      await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+      await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+      d = await planDashboard(s);
+      check('C33 dashboard abre offline após reload',
+        d.visible === true && d.nextDate === planDateLabel('2026-10-30') &&
+        d.routine === 'Rotina A — Força' && d.meta[0] === 'Janela 20:15–21:45', d);
+      checkEq('C33 catálogo local no offline',
+        await evaluate(s.cdp, "document.querySelectorAll('.routine-card').length"), 3);
+      checkEq('C33 sem erro de armazenamento',
+        await evaluate(s.cdp, "document.querySelector('#storage-error').hidden"), true);
+
+      await click(s, '#plan-settings');
+      const sheet = await planConfigSheet(s);
+      check('C33 configuração abre offline com o plano salvo',
+        sheet.hidden === false && sheet.base === '1' && sheet.opt === '' &&
+        sheet.baseWeekday === '1' && sheet.start === '20:15' && sheet.end === '21:45' &&
+        sheet.baseOptions === 4, sheet);
+
+      await setPlanConfig(s, { end: '22:00' });
+      await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha offline');
+      d = await planDashboard(s);
+      check('C33 salvar offline atualiza o painel', d.meta[0] === 'Janela 20:15–22:00', d.meta[0]);
+    } finally {
+      await goOnline(s);
+    }
+  } finally {
+    await close(s);
+  }
+}
+
+async function c34PlanoLayoutI18n() {
+  console.log('\n== C34 — painel do plano a 360 px e em en/es ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23', user: 'plano-c34' });
+  try {
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await setPlanConfig(s, { base: '1', opt: '2', baseWeekday: '3', optWeekday: '6' });
+    await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
+
+    let d = await planDashboard(s);
+    checkEq('C34 próxima sessão é o cardio opcional do sábado',
+      d.nextDate, planDateLabel('2026-10-24'));
+    checkEq('C34 tipo da próxima sessão', d.kind, 'Cardio opcional · meta flexível de 50%');
+    checkEq('C34 rotina opcional na próxima sessão', d.routine, 'Rotina B — Cardio');
+
+    await s.cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360, height: 740, deviceScaleFactor: 2, mobile: true
+    });
+    await sleep(400);
+    const layout = await evaluate(s.cdp, `(() => {
+      const dash = document.querySelector('#plan-dashboard').getBoundingClientRect();
+      const measured = {
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+        dashLeft: Math.round(dash.left),
+        dashRight: Math.round(dash.right)
+      };
+      document.querySelector('#plan-settings').click();
+      const panel = document.querySelector('.plan-config-panel').getBoundingClientRect();
+      measured.panelLeft = Math.round(panel.left);
+      measured.panelRight = Math.round(panel.right);
+      measured.sheetOpen = !document.querySelector('#plan-config-sheet').hidden;
+      return measured;
+    })()`);
+    check('C34 painel cabe em 360 px sem rolagem horizontal',
+      layout.scrollW <= layout.innerW && layout.innerW <= 360 &&
+      layout.dashLeft >= 0 && layout.dashRight <= layout.innerW, layout);
+    check('C34 folha de configuração cabe em 360 px',
+      layout.sheetOpen === true && layout.panelLeft >= 0 && layout.panelRight <= 360, layout);
+
+    await evaluate(s.cdp, "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1");
+    await waitFor(s.cdp, "document.querySelector('#plan-config-sheet').hidden", 8000);
+    check('C34 Escape fecha a folha de configuração', true);
+
+    await pickLang(s, 'en');
+    d = await planDashboard(s);
+    check('C34 painel do plano em inglês',
+      d.title === 'Your plan' && d.start === 'Start routine' &&
+      /up to \d+ min/.test(d.meta[2] || '') &&
+      d.nextDate === planDateLabel('2026-10-24', 'en-US'), d);
+
+    await pickLang(s, 'es');
+    d = await planDashboard(s);
+    check('C34 painel do plano em espanhol',
+      d.title === 'Tu plan' && d.start === 'Iniciar rutina' &&
+      /hasta \d+ min/.test(d.meta[2] || '') &&
+      d.nextDate === planDateLabel('2026-10-24', 'es-ES'), d);
+
+    await s.cdp.send('Emulation.clearDeviceMetricsOverride');
+  } finally {
+    await close(s);
+  }
+}
+
 async function c14CacheIsolation() {
   console.log('\n== C14 — ativação do SW isola caches do app ==');
   const source = fs.readFileSync(path.join(WEBAPP, 'sw.js'), 'utf8');
@@ -2401,6 +2855,9 @@ async function main() {
     await c29SyncComplete();
     await c30OfflinePreparado();
     await c31OfflineI18nLayout();
+    await c32PlanoAdaptativo();
+    await c33PlanoAdiantadoOffline();
+    await c34PlanoLayoutI18n();
   } finally {
     if (chrome) {
       try { chrome.kill('SIGKILL'); } catch (err) { /* noop */ }

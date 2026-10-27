@@ -53,6 +53,14 @@
     </div>
   </header>
   <main class="wrap">
+    <section id="plan-dashboard" class="plan-dashboard" aria-labelledby="plan-dashboard-title" hidden>
+      <div class="plan-head">
+        <h2 id="plan-dashboard-title" class="plan-title" data-i18n="plan.title">Seu plano</h2>
+        <span id="plan-phase" class="plan-phase" hidden></span>
+        <button id="plan-settings" class="btn btn-ghost btn-sm" type="button" data-i18n="plan.settings" aria-haspopup="dialog">Configurar</button>
+      </div>
+      <div id="plan-body" class="plan-body" aria-live="polite"></div>
+    </section>
     <p class="section-label" data-i18n="routines.section">Suas rotinas</p>
     <div id="offline-panel" class="offline-panel" hidden>
       <div class="offline-info">
@@ -117,6 +125,38 @@
     <h1 id="summary-title" data-i18n="summary.title">Treino concluído</h1>
     <p id="summary-sub" class="summary-sub"></p>
     <dl id="summary-stats" class="summary-stats"></dl>
+    <section id="summary-plan" class="summary-plan" hidden>
+      <h2 id="summary-plan-title" class="summary-plan-title" data-i18n="summary.plan.title">Depois do treino</h2>
+      <p id="summary-adaptation" class="summary-adaptation"></p>
+      <ul class="summary-recovery">
+        <li data-i18n="plan.recovery.cooldown">Faça 5 min de desaceleração e alongamento leve.</li>
+        <li data-i18n="plan.recovery.hydration">Beba água ao longo das próximas horas.</li>
+        <li data-i18n="plan.recovery.meal">Faça uma refeição normal com proteína e carboidrato.</li>
+        <li data-i18n="plan.recovery.sleep">Durma de 7 a 9 horas.</li>
+        <li data-i18n="plan.recovery.safety">Pare se sentir dor no peito, tontura ou falta de ar e procure orientação.</li>
+      </ul>
+      <div class="summary-checkin">
+        <label class="field field-compact">
+          <span data-i18n="summary.effort">Esforço percebido</span>
+          <select id="summary-effort">
+            <option value="" data-i18n="summary.effort.none">Prefiro não responder</option>
+            <option value="light" data-i18n="summary.effort.light">Leve</option>
+            <option value="adequate" data-i18n="summary.effort.adequate">Adequado</option>
+            <option value="intense" data-i18n="summary.effort.intense">Intenso</option>
+          </select>
+        </label>
+        <label class="field field-compact">
+          <span data-i18n="summary.mood">Humor depois</span>
+          <select id="summary-mood">
+            <option value="" data-i18n="summary.mood.none">Prefiro não responder</option>
+            <option value="better" data-i18n="summary.mood.better">Melhor</option>
+            <option value="same" data-i18n="summary.mood.same">Igual</option>
+            <option value="worse" data-i18n="summary.mood.worse">Pior</option>
+          </select>
+        </label>
+      </div>
+      <button id="summary-clear-checkins" class="btn btn-ghost btn-sm" type="button" data-i18n="plan.clearCheckins" hidden>Limpar check-ins de bem-estar</button>
+    </section>
     <button id="btn-summary-ok" class="btn btn-primary btn-block" type="button" data-i18n="summary.back">Voltar às rotinas</button>
   </div>
 </section>
@@ -184,9 +224,54 @@
   </div>
 </div>
 
+<div id="plan-config-sheet" class="help-sheet" hidden>
+  <div class="help-panel plan-config-panel" role="dialog" aria-modal="true" aria-labelledby="plan-config-title">
+    <h2 id="plan-config-title" data-i18n="plan.configTitle">Configurar seu plano</h2>
+    <p class="help-note" data-i18n="plan.configIntro">Escolha a rotina base, o cardio opcional e os dias da semana. Você pode mudar isso depois.</p>
+    <form id="plan-config-form" novalidate>
+      <label class="field">
+        <span data-i18n="plan.baseRoutine">Rotina base</span>
+        <select id="plan-base-routine"></select>
+      </label>
+      <label class="field">
+        <span data-i18n="plan.optionalRoutine">Cardio opcional</span>
+        <select id="plan-optional-routine">
+          <option value="" data-i18n="plan.optionalNone">Nenhum</option>
+        </select>
+      </label>
+      <div class="field-row">
+        <label class="field">
+          <span data-i18n="plan.baseWeekday">Dia da rotina base</span>
+          <select id="plan-base-weekday"></select>
+        </label>
+        <label class="field">
+          <span data-i18n="plan.optionalWeekday">Dia do cardio opcional</span>
+          <select id="plan-optional-weekday"></select>
+        </label>
+      </div>
+      <div class="field-row">
+        <label class="field">
+          <span data-i18n="plan.startTime">Início</span>
+          <input id="plan-start-time" type="time">
+        </label>
+        <label class="field">
+          <span data-i18n="plan.endTime">Fim</span>
+          <input id="plan-end-time" type="time">
+        </label>
+      </div>
+      <p id="plan-config-error" class="form-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button id="plan-config-close" class="btn btn-ghost btn-block" type="button" data-i18n="plan.configLater">Agora não</button>
+        <button id="plan-config-save" class="btn btn-primary btn-block" type="submit" data-i18n="plan.configSave">Salvar plano</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="storage-error" class="storage-error" role="alert" data-i18n="storage.error" hidden>Armazenamento local indisponível.</div>
 
+<script src="plan.js" defer></script>
 <script src="db.js" defer></script>
 <script src="app.js" defer></script>
 </body>
