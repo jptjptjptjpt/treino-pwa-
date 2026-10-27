@@ -1,12 +1,13 @@
-/* Rascunhos de treino em IndexedDB — PWA sem dependências.
+/* Rascunhos e treinos em IndexedDB — PWA sem dependências.
  * Exposto como window.TreinoDB; nenhum fallback para localStorage.
  */
 (function (global) {
   'use strict';
 
   var DB_NAME = 'treino.pwa.v1';
-  var DB_VERSION = 1;
+  var DB_VERSION = 2;
   var STORE = 'drafts';
+  var WORKOUT_STORE = 'workouts';
   var OWNER_INDEX = 'ownerKey';
 
   var db = null;
@@ -39,6 +40,12 @@
           : conn.createObjectStore(STORE, { keyPath: 'key' });
         if (!store.indexNames.contains(OWNER_INDEX)) {
           store.createIndex(OWNER_INDEX, 'ownerKey', { unique: false });
+        }
+        var workouts = conn.objectStoreNames.contains(WORKOUT_STORE)
+          ? req.transaction.objectStore(WORKOUT_STORE)
+          : conn.createObjectStore(WORKOUT_STORE, { keyPath: 'key' });
+        if (!workouts.indexNames.contains(OWNER_INDEX)) {
+          workouts.createIndex(OWNER_INDEX, 'ownerKey', { unique: false });
         }
       };
 
@@ -205,6 +212,117 @@
     });
   }
 
+  async function getWorkout(key) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(WORKOUT_STORE, 'readonly');
+      var req = tx.objectStore(WORKOUT_STORE).get(key);
+      req.onsuccess = function () {
+        resolve(req.result === undefined ? null : req.result);
+      };
+      req.onerror = function () {
+        reject(req.error || new Error('Falha ao ler o treino.'));
+      };
+    });
+  }
+
+  async function putWorkout(key, workout) {
+    if (!workout || typeof workout !== 'object') {
+      throw new TypeError('putWorkout: o treino precisa ser um objeto.');
+    }
+    return enqueue(key, function () {
+      return open().then(function (conn) {
+        return new Promise(function (resolve, reject) {
+          var record = {};
+          for (var field in workout) {
+            if (Object.prototype.hasOwnProperty.call(workout, field)) record[field] = workout[field];
+          }
+          record.key = key;
+          record.preparedAt = Date.now();
+
+          var tx = conn.transaction(WORKOUT_STORE, 'readwrite');
+          tx.oncomplete = function () { resolve(record); };
+          tx.onerror = function () { reject(tx.error || new Error('Falha ao gravar o treino.')); };
+          tx.onabort = function () {
+            reject(tx.error || new Error('A gravação do treino foi abortada.'));
+          };
+          tx.objectStore(WORKOUT_STORE).put(record);
+        });
+      });
+    });
+  }
+
+  async function deleteWorkout(key) {
+    return enqueue(key, function () {
+      return open().then(function (conn) {
+        return new Promise(function (resolve, reject) {
+          var tx = conn.transaction(WORKOUT_STORE, 'readwrite');
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error || new Error('Falha ao apagar o treino.')); };
+          tx.onabort = function () {
+            reject(tx.error || new Error('A exclusão do treino foi abortada.'));
+          };
+          tx.objectStore(WORKOUT_STORE).delete(key);
+        });
+      });
+    });
+  }
+
+  async function listWorkouts(ownerKey) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(WORKOUT_STORE, 'readonly');
+      var store = tx.objectStore(WORKOUT_STORE);
+      var hasIndex = store.indexNames.contains(OWNER_INDEX);
+      var req;
+      if (hasIndex && ownerKey !== undefined && ownerKey !== null) {
+        req = store.index(OWNER_INDEX).getAll(IDBKeyRange.only(ownerKey));
+      } else {
+        req = store.getAll();
+      }
+
+      var out = [];
+      req.onsuccess = function () {
+        var rows = req.result || [];
+        for (var i = 0; i < rows.length; i++) {
+          if (rows[i] && rows[i].ownerKey === ownerKey) out.push(rows[i]);
+        }
+      };
+      tx.oncomplete = function () { resolve(out); };
+      tx.onerror = function () { reject(tx.error || new Error('Falha ao listar os treinos.')); };
+      tx.onabort = function () { reject(tx.error || new Error('A leitura dos treinos foi abortada.')); };
+    });
+  }
+
+  async function deleteWorkouts(ownerKey) {
+    await pendingWrites();
+    var conn = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = conn.transaction(WORKOUT_STORE, 'readwrite');
+      var store = tx.objectStore(WORKOUT_STORE);
+      var hasIndex = store.indexNames.contains(OWNER_INDEX);
+      var useIndex = hasIndex && ownerKey !== undefined && ownerKey !== null;
+      var source = useIndex ? store.index(OWNER_INDEX) : store;
+      var cursor = useIndex ? source.openCursor(IDBKeyRange.only(ownerKey)) : source.openCursor();
+      var removed = 0;
+
+      cursor.onsuccess = function () {
+        var cur = cursor.result;
+        if (!cur) return;
+        if (cur.value && cur.value.ownerKey === ownerKey) {
+          cur.delete();
+          removed++;
+        }
+        cur.continue();
+      };
+      tx.oncomplete = function () { resolve(removed); };
+      tx.onerror = function () { reject(tx.error || new Error('Falha ao apagar os treinos.')); };
+      tx.onabort = function () { reject(tx.error || new Error('A exclusão dos treinos foi abortada.')); };
+    });
+  }
+
   global.TreinoDB = {
     open: open,
     getDraft: getDraft,
@@ -212,6 +330,11 @@
     deleteDraft: deleteDraft,
     listDrafts: listDrafts,
     deleteDrafts: deleteDrafts,
+    getWorkout: getWorkout,
+    putWorkout: putWorkout,
+    deleteWorkout: deleteWorkout,
+    listWorkouts: listWorkouts,
+    deleteWorkouts: deleteWorkouts,
     close: close
   };
 })(window);

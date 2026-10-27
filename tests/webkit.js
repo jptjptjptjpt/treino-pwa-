@@ -666,6 +666,63 @@ async function scenarioMain(browser, auth) {
   }
 }
 
+/* Smoke do modo offline no WebKit: só a preparação (painel + registros no
+ * IndexedDB). O fluxo offline completo (cold start com a API fora) fica na
+ * suíte do Chromium, onde o mock consegue derrubar rota por rota. */
+async function scenarioOffline(browser, auth) {
+  console.log('\n== Preflight WebKit — preparação offline ==');
+  await resetMock();
+  const context = await newContext(browser, auth);
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+
+  const readPanel = () => page.evaluate(() => {
+    const box = document.querySelector('#offline-panel');
+    const button = document.querySelector('#offline-prepare');
+    if (!box || !button) return null;
+    return {
+      hidden: box.hidden,
+      state: box.dataset.state || '',
+      status: (document.querySelector('#offline-status').textContent || '').trim()
+    };
+  });
+
+  try {
+    await gotoApp(page);
+
+    const initial = await readPanel();
+    check('Painel offline visível no estado inicial ("none")',
+      !!initial && initial.hidden === false && initial.state === 'none', initial);
+
+    await page.click('#offline-prepare');
+    await page.waitForFunction(() => {
+      const box = document.querySelector('#offline-panel');
+      return !!box && box.dataset.state === 'ready';
+    }, null, { timeout: 25000 });
+    const ready = await readPanel();
+    check('Preparação conclui com 3/3 rotinas', !!ready && ready.status.indexOf('3/3') >= 0, ready);
+
+    const rows = await page.evaluate(async () => {
+      const owner = (new URLSearchParams(location.search).get('api') || location.origin)
+        .replace(/\/+$/, '') + '::' +
+        JSON.parse(localStorage.getItem('treino.auth.v1')).user.username;
+      const list = await window.TreinoDB.listWorkouts(owner);
+      return list.map((row) => ({
+        routineId: row.routineId,
+        rest: !!row.rest,
+        blocks: Array.isArray(row.blocks) ? row.blocks.length : 0,
+        dayId: row.dayId,
+        iteration: row.iteration
+      })).sort((a, b) => a.routineId - b.routineId);
+    });
+    checkEq('IndexedDB guarda as 3 cópias preparadas', rows.length, 3, rows);
+    check('Cópia da rotina de força tem dia 11, iteração 1 e 3 blocos',
+      !!rows[0] && rows[0].dayId === 11 && rows[0].iteration === 1 && rows[0].blocks === 3, rows[0]);
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
 async function scenarioNoUuid(browser, auth) {
   console.log('\n== Preflight WebKit — sem crypto.randomUUID ==');
   await resetMock();
@@ -776,6 +833,13 @@ async function main() {
       await scenarioMain(browser, auth);
     } catch (err) {
       check('Cenário principal executou até o fim', false,
+        { erro: String(err && err.message ? err.message : err) });
+    }
+
+    try {
+      await scenarioOffline(browser, auth);
+    } catch (err) {
+      check('Cenário de preparação offline executou até o fim', false,
         { erro: String(err && err.message ? err.message : err) });
     }
 

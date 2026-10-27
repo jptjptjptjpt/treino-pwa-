@@ -2,7 +2,7 @@
  * API, allauth e mídia sempre vão para a rede.
  */
 const CACHE_PREFIX = 'treino-static-';
-const CACHE = 'treino-static-v18';
+const CACHE = 'treino-static-v19';
 const SCOPE = new URL('./', self.location.href).pathname;
 const ASSETS = [
   './',

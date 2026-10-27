@@ -54,6 +54,16 @@
   </header>
   <main class="wrap">
     <p class="section-label" data-i18n="routines.section">Suas rotinas</p>
+    <div id="offline-panel" class="offline-panel" hidden>
+      <div class="offline-info">
+        <span class="offline-dot" aria-hidden="true"></span>
+        <div class="offline-text">
+          <span class="offline-title" data-i18n="offlineMode.title">Modo offline</span>
+          <span id="offline-status" class="offline-status" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <button id="offline-prepare" class="btn btn-ghost btn-sm" type="button">Preparar</button>
+    </div>
     <div id="routines-list" class="routines"></div>
   </main>
 </section>
@@ -74,7 +84,7 @@
     <div id="workout-tools" class="workout-tools" hidden>
       <div id="sync-status" class="sync-status is-ok" hidden>
         <span class="sync-dot" aria-hidden="true"></span>
-        <span id="sync-label"></span>
+        <span id="sync-label" class="sync-label" role="status" aria-live="polite"></span>
         <button id="sync-retry" class="btn btn-ghost btn-sm" type="button" data-i18n="sync.retry" hidden>Tentar de novo</button>
       </div>
       <button id="btn-cancel" class="btn btn-ghost btn-sm btn-danger-ghost" type="button" data-i18n="cancel.action">Cancelar treino</button>

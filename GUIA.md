@@ -36,6 +36,13 @@ Endereço: **https://SEU-DOMINIO/treino/**
 
 ### Tela inicial
 - Lista dos seus treinos (cards). Toque no treino do dia para abrir.
+- **Modo offline**: quando estiver online, toque em **Preparar** para baixar os
+  exercícios e as séries das suas rotinas. O painel mostra quantas ficaram prontas
+  e permite tentar de novo as que falharam. Depois disso, você pode abrir essas
+  rotinas mesmo sem internet, ainda que nunca tenha iniciado um rascunho.
+- Se o dia salvo para offline for diferente de hoje, o app mostra a data ao abrir.
+  Use **Atualizar** no painel quando sua ficha mudar; uma atualização que falha
+  não apaga a cópia offline anterior.
 
 ### Durante o treino
 - **Começar treino**: inicia o cronômetro geral (visível no topo).

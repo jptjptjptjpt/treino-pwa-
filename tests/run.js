@@ -115,6 +115,15 @@ async function failNext(method, match, count, status) {
   await failRequest({ method: method, match: match, count: count || 1, status: status || 500 });
 }
 
+/* Derruba toda a API (qualquer rota) até esgotar count por método. Usado para
+ * simular "sem internet" mantendo o servidor de pé: o app não vê offline de
+ * rede, só respostas de erro, o que exercita o caminho de cópia preparada. */
+async function failAll(count) {
+  for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+    await failRequest({ method: method, match: '', count: count || 80, status: 500 });
+  }
+}
+
 async function mockState() {
   const res = await fetch(API_BASE + '/__state');
   return res.json();
@@ -433,6 +442,55 @@ async function drafts(session) {
 async function draftForRoutine(session, routineId) {
   const list = await drafts(session);
   return list.find((draft) => Number(draft.routineId) === Number(routineId)) || null;
+}
+
+/* Dono do armazenamento da aba (mesma conta que o app usa no ownerKey). */
+async function ownerOf(session) {
+  return evaluate(session.cdp, `(new URLSearchParams(location.search).get('api') || location.origin)
+    .replace(/\\/+$/, '') + '::' + JSON.parse(localStorage.getItem('treino.auth.v1')).user.username`);
+}
+
+const OFFLINE_PANEL = `(() => {
+  const p = document.querySelector('#offline-panel');
+  const b = document.querySelector('#offline-prepare');
+  if (!p || !b) return null;
+  return {
+    hidden: p.hidden,
+    state: p.dataset.state || '',
+    status: document.querySelector('#offline-status').textContent.trim(),
+    title: document.querySelector('.offline-title').textContent.trim(),
+    button: b.textContent.trim(),
+    disabled: b.disabled
+  };
+})()`;
+
+async function offlinePanel(session) {
+  return evaluate(session.cdp, OFFLINE_PANEL);
+}
+
+/* Cópias preparadas do dono do armazenamento, resumidas. */
+async function preparedWorkouts(session) {
+  return evaluate(session.cdp, `(async () => {
+    const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
+    const owner = (new URLSearchParams(location.search).get('api') || location.origin)
+      .replace(/\\/+$/, '') + '::' + auth.user.username;
+    const rows = await window.TreinoDB.listWorkouts(owner);
+    return rows.map((row) => ({
+      routineId: row.routineId,
+      rest: !!row.rest,
+      blocks: Array.isArray(row.blocks) ? row.blocks.length : 0,
+      dayId: row.dayId,
+      iteration: row.iteration,
+      date: row.date,
+      preparedAt: row.preparedAt
+    })).sort((a, b) => a.routineId - b.routineId);
+  })()`);
+}
+
+async function preparedAt(session, owner, routineId) {
+  return evaluate(session.cdp,
+    `window.TreinoDB.getWorkout(${JSON.stringify(owner + '|' + routineId)})
+      .then((row) => (row ? row.preparedAt : null))`);
 }
 
 async function syncLabel(session) {
@@ -2031,6 +2089,224 @@ async function c27RefreshToken() {
   }
 }
 
+/* C28–C31 cobrem o modo offline: cópias preparadas das rotinas, transição
+ * one-shot de "sincronizado", abertura de treino preparado com a API fora e
+ * tradução/largura do painel. */
+
+async function c28OfflinePreparacao() {
+  console.log('\n== C28 — painel offline: preparação, registros, dono e falha parcial ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    const owner = await ownerOf(s);
+
+    let p = await offlinePanel(s);
+    check('C28 painel offline visível na lista de rotinas', !!p && p.hidden === false, p);
+    checkEq('C28 painel começa no estado "none"', p && p.state, 'none', p);
+    checkIncludes('C28 texto inicial pede preparação', p && p.status, 'Nada preparado');
+
+    // O clique roda prepareOffline de forma síncrona até o primeiro await, então
+    // o estado "preparing" pode ser lido na mesma volta da página.
+    const mid = await evaluate(s.cdp, `(() => {
+      const b = document.querySelector('#offline-prepare');
+      b.click();
+      const panel = document.querySelector('#offline-panel');
+      return { state: panel.dataset.state || '', disabled: b.disabled };
+    })()`);
+    check('C28 preparação em andamento mostra "preparing" e desabilita o botão',
+      mid && mid.state === 'preparing' && mid.disabled === true, mid);
+
+    await waitFor(s.cdp, "document.querySelector('#offline-panel').dataset.state === 'ready'", 25000);
+    p = await offlinePanel(s);
+    checkIncludes('C28 ao terminar o painel mostra 3/3', p && p.status, '3/3');
+
+    const rows = await preparedWorkouts(s);
+    checkEq('C28 três rotinas preparadas para o dono', rows.length, 3, rows);
+    const r1 = rows[0] || {};
+    check('C28 força: 3 blocos, dia 11, iteração 1 e data de hoje',
+      r1.blocks === 3 && r1.dayId === 11 && r1.iteration === 1 && r1.date === '2026-10-23', r1);
+    const r2 = rows[1] || {};
+    check('C28 cardio: 1 bloco e não é descanso', r2.blocks === 1 && r2.rest === false, r2);
+    const r3 = rows[2] || {};
+    check('C28 descanso: registro rest sem blocos', r3.rest === true && r3.blocks === 0, r3);
+
+    const foreign = await evaluate(s.cdp,
+      'window.TreinoDB.listWorkouts("http://outro::alguem").then((rs) => rs.length)');
+    checkEq('C28 cópias ficam isoladas por dono (API + usuário)', foreign, 0);
+
+    // Falha parcial: a rotina que falha não conta como pronta nem perde a cópia
+    // antiga; as demais são substituídas normalmente.
+    const before = await preparedAt(s, owner, 2);
+    await failNext('GET', 'routine/2/date-sequence-gym', 1);
+    await evaluate(s.cdp, "document.querySelector('#offline-prepare').click(); 1");
+    await waitFor(s.cdp, "document.querySelector('#offline-panel').dataset.state === 'partial'", 25000);
+    p = await offlinePanel(s);
+    check('C28 falha parcial mostra 2/3 e "falha em 1"',
+      p.status.indexOf('2/3') >= 0 && p.status.indexOf('falha em 1') >= 0, p.status);
+
+    const after = await preparedAt(s, owner, 2);
+    check('C28 falha preserva a cópia antiga da rotina',
+      after === before && after > 0, { antes: before, depois: after });
+    const replaced = await preparedAt(s, owner, 1);
+    check('C28 rotina preparada com sucesso é substituída',
+      replaced >= before && replaced > 0, { antes: before, depois: replaced });
+  } finally {
+    await close(s);
+  }
+}
+
+async function c29SyncComplete() {
+  console.log('\n== C29 — "sync-complete" é one-shot: só depois de syncing ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await openRoutine(s, 'Rotina A');
+    const initial = await evaluate(s.cdp, `(() => {
+      const box = document.querySelector('#sync-status');
+      return {
+        state: box.dataset.state || '',
+        complete: box.classList.contains('sync-complete')
+      };
+    })()`);
+    // Rotina recém-aberta ainda não criou a sessão no servidor, então o
+    // indicador começa em "pending" (comportamento anterior a este trabalho).
+    // O que importa aqui: o primeiro render nunca anima sync-complete.
+    check('C29 primeiro render do indicador não anima sync-complete',
+      !!initial && initial.complete === false && initial.state !== 'syncing', initial);
+
+    await evaluate(s.cdp, `(() => {
+      window.__syncLog = [];
+      const box = document.querySelector('#sync-status');
+      new MutationObserver(() => { window.__syncLog.push(box.className); })
+        .observe(box, { attributes: true, attributeFilter: ['class'] });
+      document.querySelector('#workout-list .set-row:not(.set-head) .set-check').click();
+      return 1;
+    })()`);
+    await waitFor(s.cdp, "document.querySelector('#sync-status').classList.contains('sync-complete')", 15000);
+    check('C29 syncing -> ok liga a animação de sincronizado', true);
+
+    await sleep(1700);
+    const stillThere = await evaluate(s.cdp,
+      "document.querySelector('#sync-status').classList.contains('sync-complete')");
+    checkEq('C29 classe some sozinha depois da animação', stillThere, false);
+
+    // visibilitychange reenfileira um sync; o ok repetido não pode reanimar a
+    // classe e todo sync-complete tem que vir logo depois de is-syncing.
+    await evaluate(s.cdp, "document.dispatchEvent(new Event('visibilitychange')); 1");
+    await sleep(1200);
+    const log = await evaluate(s.cdp, 'window.__syncLog') || [];
+    let completes = 0;
+    let badOrder = false;
+    log.forEach((cls, i) => {
+      if (cls.indexOf('sync-complete') < 0) return;
+      completes += 1;
+      if (i === 0 || log[i - 1].indexOf('is-syncing') < 0) badOrder = true;
+    });
+    check('C29 sync-complete só após is-syncing; ok repetido não reanima',
+      completes >= 1 && !badOrder, log);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c30OfflinePreparado() {
+  console.log('\n== C30 — treino preparado abre e registra com a API fora ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    const owner = await ownerOf(s);
+    await click(s, '#offline-prepare');
+    await waitFor(s.cdp, "document.querySelector('#offline-panel').dataset.state === 'ready'", 25000);
+
+    // Sem rascunho da rotina 1: a cópia preparada é a única fonte do treino.
+    await evaluate(s.cdp, `window.TreinoDB.deleteDraft(${JSON.stringify(owner + '|1|11|1')})`);
+    await failAll(80);
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+
+    const p = await offlinePanel(s);
+    checkIncludes('C30 readiness sobrevive ao cold start sem rede', p && p.status, '3/3');
+
+    await openRoutine(s, 'Rotina A');
+    const w = await read(s);
+    checkEq('C30 força preparada abre sem rascunho', w.blocks.length, 3);
+    checkIncludes('C30 toast avisa que o treino foi recuperado', w.toast && w.toast.text, 'recuperado');
+
+    await clickSet(s, 0, 0, 0);
+    await until(async () => !!(await draftForRoutine(s, 1)), 12000, 'rascunho criado offline');
+    const d1 = await draftForRoutine(s, 1);
+    const d1sum = d1 && {
+      dayId: d1.dayId,
+      iteration: d1.iteration,
+      date: d1.date,
+      sets: Object.keys(d1.sets || {}).length,
+      blocks: (d1.blocks || []).length
+    };
+    check('C30 logging local grava no dia preparado, sem inventar dia',
+      !!d1sum && d1sum.dayId === 11 && d1sum.iteration === 1 &&
+      d1sum.date === '2026-10-23' && d1sum.sets === 1 && d1sum.blocks === 3, d1sum);
+
+    await failAll(80);
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    await openRoutine(s, 'Cardio');
+    await clickCardio(s, 0);
+    await until(async () => !!(await draftForRoutine(s, 2)), 12000, 'rascunho do cardio offline');
+    const d2 = await draftForRoutine(s, 2);
+    const d2sum = d2 && {
+      dayId: d2.dayId,
+      iteration: d2.iteration,
+      date: d2.date,
+      blocks: (d2.blocks || []).length
+    };
+    check('C30 cardio preparado abre e registra no dia preparado',
+      !!d2sum && d2sum.dayId === 30 && d2sum.iteration === 3 &&
+      d2sum.date === '2026-10-23' && d2sum.blocks === 1, d2sum);
+
+    await failAll(80);
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    await openRoutine(s, 'Descanso');
+    const rest = await read(s);
+    checkIncludes('C30 dia de descanso preparado renderiza sem treino', rest.empty, 'descanso');
+  } finally {
+    await close(s);
+  }
+}
+
+async function c31OfflineI18nLayout() {
+  console.log('\n== C31 — painel offline em en/es e sem overflow a 360 px ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23' });
+  try {
+    await click(s, '#offline-prepare');
+    await waitFor(s.cdp, "document.querySelector('#offline-panel').dataset.state === 'ready'", 25000);
+
+    await evaluate(s.cdp, 'localStorage.setItem("treino.lang.v1", "en"); 1');
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    let p = await offlinePanel(s);
+    check('C31 painel traduzido para inglês',
+      p.title === 'Offline mode' && p.status.indexOf('Ready: 3/3 routines') >= 0, p);
+
+    await evaluate(s.cdp, 'localStorage.setItem("treino.lang.v1", "es"); 1');
+    await reload(s, "document.querySelectorAll('.routine-card').length === 3");
+    p = await offlinePanel(s);
+    check('C31 painel traduzido para espanhol',
+      p.title === 'Modo sin conexión' && p.status.indexOf('Listo: 3/3 rutinas') >= 0, p);
+
+    await s.cdp.send('Emulation.setDeviceMetricsOverride', {
+      width: 360, height: 740, deviceScaleFactor: 2, mobile: true
+    });
+    await sleep(400);
+    const layout = await evaluate(s.cdp, `(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      innerW: window.innerWidth,
+      panelRight: Math.round(document.querySelector('#offline-panel').getBoundingClientRect().right)
+    }))()`);
+    check('C31 painel cabe em 360 px sem rolagem horizontal',
+      layout.scrollW <= 360 && layout.panelRight <= 360, layout);
+  } finally {
+    await close(s);
+  }
+}
+
 async function c14CacheIsolation() {
   console.log('\n== C14 — ativação do SW isola caches do app ==');
   const source = fs.readFileSync(path.join(WEBAPP, 'sw.js'), 'utf8');
@@ -2121,6 +2397,10 @@ async function main() {
     await c25ReabrirClosePending();
     await c26MultiAba();
     await c27RefreshToken();
+    await c28OfflinePreparacao();
+    await c29SyncComplete();
+    await c30OfflinePreparado();
+    await c31OfflineI18nLayout();
   } finally {
     if (chrome) {
       try { chrome.kill('SIGKILL'); } catch (err) { /* noop */ }

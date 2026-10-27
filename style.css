@@ -345,6 +345,66 @@ button { font: inherit; color: inherit; }
 .sync-status .btn { padding: 4px 10px; font-size: 0.74rem; }
 @keyframes sync-pulse { from { opacity: 0.35; } to { opacity: 1; } }
 
+/* Transição one-shot "Sincronizando → Sincronizado" (classe sync-complete,
+   aplicada só na mudança real de estado; some com a animação). */
+.sync-status.sync-complete .sync-label { animation: sync-done-label 1.1s ease-out 1; }
+.sync-status.sync-complete .sync-dot { animation: sync-done-dot 1.1s ease-out 1; }
+@keyframes sync-done-label {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes sync-done-dot {
+  0% { transform: scale(1.7); }
+  60% { transform: scale(0.9); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-status.sync-complete .sync-label,
+  .sync-status.sync-complete .sync-dot { animation: none; }
+}
+
+/* ---------- modo offline (painel das rotinas) ---------- */
+
+.offline-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.offline-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.offline-text { display: grid; min-width: 0; }
+.offline-title { font-size: 0.78rem; font-weight: 700; }
+.offline-status {
+  font-size: 0.74rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.offline-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.offline-panel[data-state="ready"] .offline-dot { background: var(--accent); }
+.offline-panel[data-state="preparing"] .offline-dot {
+  background: var(--blue);
+  animation: sync-pulse 0.9s ease-in-out infinite alternate;
+}
+.offline-panel[data-state="partial"] .offline-dot { background: var(--warn); }
+.offline-panel[data-state="offline"] .offline-dot { background: var(--danger); }
+.offline-panel .btn { flex-shrink: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .offline-panel[data-state="preparing"] .offline-dot { animation: none; }
+}
+
 .storage-error {
   position: fixed;
   left: 50%;

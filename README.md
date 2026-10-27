@@ -33,7 +33,11 @@ the browser, and it behaves like a native app.
   the app recover committed writes without duplicating sessions or logs.
 - **Visible synchronization** — pending, syncing and error states stay visible,
   with automatic and manual retry. A failed finish keeps the draft and session
-  open instead of discarding unsynced work.
+  open instead of discarding unsynced work. Completion has a reduced-motion-aware
+  visual transition.
+- **Offline preparation** — a first-screen control downloads each routine's
+  selected day and exercises in advance, with per-routine readiness and failure
+  reporting. Prepared routines open without network even before a draft exists.
 - **Three languages** — pt-BR, English and Spanish, including exercise names
   from wger translations with pt-BR fallback.
 - **Light theme** and a bottom-sheet UI tuned for phones.

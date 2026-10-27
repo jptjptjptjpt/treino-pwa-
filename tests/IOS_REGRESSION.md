@@ -477,6 +477,34 @@ registre "não exposto" e marque a verificação como bloqueada, não como P).
 | T6 pós-commit | `____________` | `____________________________` | `____` | `____` | `[ ] S` `[ ] N` |
 | T2 migração | `____________` | `____________________________` | `____` | `____` | `[ ] S` `[ ] N` |
 
+### T13 — Preparação explícita do Modo offline
+
+**Objetivo:** abrir offline uma rotina preparada que nunca teve rascunho, sem
+inventar dia/iteração nem depender do servidor.
+
+1. Online, na tela inicial, toque em **Modo offline → Preparar**.
+   **Esperado:** progresso `x/y` visível; navegação continua utilizável; cada
+   rotina preparada fica pronta sem criar sessão/log no wger.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+2. Simule falha em uma rotina e repita a preparação.
+   **Esperado:** painel informa a falha e quantas ficaram prontas; as demais são
+   atualizadas; a cópia anterior da rotina que falhou é preservada.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+3. Escolha uma rotina pronta que nunca foi aberta e não tem rascunho. Ative modo
+   avião, force o encerramento e abra o PWA pelo ícone.
+   **Esperado:** rotinas e estado de preparação aparecem pelo cache; a rotina
+   abre com todos os exercícios/séries e data explícita, sem tela branca.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+4. Ainda offline, registre uma série e depois cardio em outra rotina preparada.
+   **Esperado:** rascunhos locais são criados no dia/iteração preparados, com
+   pendência visível; nenhum dia novo é inventado.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+5. Reconecte e aguarde/tente a sincronização.
+   **Esperado:** cada ação gera exatamente um log com UUID estável; nenhuma
+   duplicata. A animação de **Sincronizando → Sincronizado** ocorre uma vez e
+   respeita a configuração de reduzir movimento do iOS.
+   **P/F/N/A:** ☐ P ☐ F ☐ N/A
+
 ## 6. Resultados
 
 | ID | Caso | P | F | N/A | Evidência / observação |
@@ -493,6 +521,7 @@ registre "não exposto" e marque a verificação como bloqueada, não como P).
 | T10 | Timers após bloqueio/suspensão | ☐ | ☐ | ☐ | |
 | T11 | Isolamento por dia/usuário | ☐ | ☐ | ☐ | |
 | T12 | Logout com pendências | ☐ | ☐ | ☐ | |
+| T13 | Preparação do Modo offline | ☐ | ☐ | ☐ | |
 
 **Resumo:** `____` P · `____` F · `____` N/A · Bloqueios: `________________`
 
@@ -500,7 +529,7 @@ registre "não exposto" e marque a verificação como bloqueada, não como P).
 
 Aprovar somente se:
 
-- T2, T4, T5, T7, T8, T9, T11 e T12 estiverem **P** (ou N/A aprovado por escrito
+- T2, T4, T5, T7, T8, T9, T11, T12 e T13 estiverem **P** (ou N/A aprovado por escrito
   pelo responsável, quando o caso não for aplicável ao build);
 - T6 estiver **P** ou **N/A justificado** (sem injeção de falha aprovada);
 - não houver perda de dados, falso sucesso, duplicidade de sessão/log, mistura

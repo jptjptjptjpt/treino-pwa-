@@ -46,7 +46,7 @@ execução completa leva cerca de 20 s.
 |---|---|
 | `lib.js` | infraestrutura: servidor estático, descoberta e subida do Chromium, cliente CDP mínimo, relógio fixo, criação/fechamento de aba, `evaluate`/`waitFor` e o contador de verificações |
 | `mock.js` | mock da API: rotinas, sequências computadas, traduções, logs e endpoints de controle (`/__log`, `/__reset`, `/__fail`) |
-| `run.js` | os cenários (`c0Login` … `c27RefreshToken`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
+| `run.js` | os cenários (`c0Login` … `c31OfflineI18nLayout`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
 
 ### Mock da API
 
@@ -132,6 +132,10 @@ uma aba relacionada sem limpar o armazenamento compartilhado.
 | `C25` | reabrir um treino com `closePending` cancela o fechamento automático; nova edição exige um "Concluir" explícito para fechar e apagar o rascunho |
 | `C26` | duas abas relacionadas recebem criações/edições via `BroadcastChannel` e convergem para um único log/UUID |
 | `C27` | token de acesso expirado é renovado uma vez; rascunho, sessão e log permanecem intactos e a edição reutiliza o mesmo UUID |
+| `C28` | preparação offline: estados do painel, cópias de força/cardio/descanso, isolamento por dono e falha parcial preservando cache antigo |
+| `C29` | animação `sync-complete` só na transição `syncing → ok`, com remoção automática e sem reexecução em updates repetidos |
+| `C30` | cold start sem API: abrir força/cardio/descanso preparados sem rascunho e registrar no dia/iteração corretos |
+| `C31` | painel offline em inglês/espanhol e sem overflow em 360 px |
 
 ## WebKit e iPhone
 

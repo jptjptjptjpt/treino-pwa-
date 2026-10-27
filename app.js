@@ -58,6 +58,16 @@
       'routines.retry': 'Tentar de novo',
       'routines.inProgress': 'Em andamento',
       'routines.fallback': 'Rotina',
+      'offlineMode.title': 'Modo offline',
+      'offlineMode.prepare': 'Preparar',
+      'offlineMode.refresh': 'Atualizar',
+      'offlineMode.preparing': 'Preparando {done}/{total}…',
+      'offlineMode.none': 'Nada preparado para usar sem internet',
+      'offlineMode.ready': 'Pronto: {ready}/{total} rotinas',
+      'offlineMode.partial': 'Pronto: {ready}/{total} · falha em {failed}',
+      'offlineMode.unavailable': 'Sem conexão',
+      'offlineMode.done': 'Rotinas prontas para uso offline',
+      'offlineMode.donePartial': 'Preparação concluída com falhas',
       'history.sub': 'Últimos registros',
       'history.empty': 'Nenhuma série registrada ainda.',
       'history.load': 'Não foi possível carregar o histórico.',
@@ -147,7 +157,7 @@
       'rest.add': '+15s',
       'rest.skip': 'Pular',
       'online': 'Conexão restabelecida',
-      'offline': 'Sem conexão — o app precisa de internet',
+      'offline': 'Sem conexão — as alterações ficam pendentes neste aparelho',
       'help.title': 'Como ler a tabela',
       'help.rir.title': 'O que é RIR',
       'help.rir.intro': 'RIR — Repetições na Reserva (Reps in Reserve): quantas repetições você ainda conseguiria fazer com boa técnica antes de falhar.',
@@ -203,6 +213,16 @@
       'routines.retry': 'Try again',
       'routines.inProgress': 'In progress',
       'routines.fallback': 'Routine',
+      'offlineMode.title': 'Offline mode',
+      'offlineMode.prepare': 'Prepare',
+      'offlineMode.refresh': 'Refresh',
+      'offlineMode.preparing': 'Preparing {done}/{total}…',
+      'offlineMode.none': 'Nothing prepared for offline use',
+      'offlineMode.ready': 'Ready: {ready}/{total} routines',
+      'offlineMode.partial': 'Ready: {ready}/{total} · {failed} failed',
+      'offlineMode.unavailable': 'No connection',
+      'offlineMode.done': 'Routines ready for offline use',
+      'offlineMode.donePartial': 'Preparation finished with failures',
       'history.sub': 'Latest entries',
       'history.empty': 'No sets logged yet.',
       'history.load': 'Could not load the history.',
@@ -292,7 +312,7 @@
       'rest.add': '+15s',
       'rest.skip': 'Skip',
       'online': 'Connection restored',
-      'offline': 'No connection — the app needs internet',
+      'offline': 'No connection — changes stay pending on this device',
       'help.title': 'How to read the table',
       'help.rir.title': 'What RIR means',
       'help.rir.intro': 'RIR — Reps in Reserve: how many more reps you could still do with good form before failing.',
@@ -348,6 +368,16 @@
       'routines.retry': 'Reintentar',
       'routines.inProgress': 'En curso',
       'routines.fallback': 'Rutina',
+      'offlineMode.title': 'Modo sin conexión',
+      'offlineMode.prepare': 'Preparar',
+      'offlineMode.refresh': 'Actualizar',
+      'offlineMode.preparing': 'Preparando {done}/{total}…',
+      'offlineMode.none': 'Nada preparado para usar sin internet',
+      'offlineMode.ready': 'Listo: {ready}/{total} rutinas',
+      'offlineMode.partial': 'Listo: {ready}/{total} · fallaron {failed}',
+      'offlineMode.unavailable': 'Sin conexión',
+      'offlineMode.done': 'Rutinas listas para usar sin conexión',
+      'offlineMode.donePartial': 'Preparación terminada con fallos',
       'history.sub': 'Últimos registros',
       'history.empty': 'Aún no hay series registradas.',
       'history.load': 'No se pudo cargar el historial.',
@@ -437,7 +467,7 @@
       'rest.add': '+15s',
       'rest.skip': 'Saltar',
       'online': 'Conexión restablecida',
-      'offline': 'Sin conexión — la app necesita internet',
+      'offline': 'Sin conexión — los cambios quedan pendientes en este dispositivo',
       'help.title': 'Cómo leer la tabla',
       'help.rir.title': 'Qué es el RIR',
       'help.rir.intro': 'RIR — Repeticiones en Reserva (Reps in Reserve): cuántas repeticiones más podrías hacer con buena técnica antes del fallo.',
@@ -792,6 +822,9 @@
   var storageReady = Promise.resolve();
   var storageErrorShown = false;
   var draftsCache = {}; // routineId -> rascunho do dono atual (para os chips)
+  // Cópias preparadas para uso offline (store "workouts" do db.js), sempre
+  // filtradas pelo ownerKey atual: routineId -> registro preparado.
+  var offlinePrep = { running: false, progress: { done: 0, total: 0 }, records: {}, failures: [] };
 
   function showStorageError(err) {
     console.error('Armazenamento de rascunhos:', err);
@@ -1091,6 +1124,7 @@
   function gotoLogin(message) {
     saveAuth(null);
     view = null;
+    renderOfflinePanel();
     stopRest();
     releaseWakeLock();
     show('screen-login');
@@ -1171,6 +1205,9 @@
     // login do mesmo usuário neste aparelho.
     localStorage.removeItem(LS_REST);
     draftsCache = {};
+    offlinePrep.records = {};
+    offlinePrep.failures = [];
+    renderOfflinePanel();
     view = null;
     stopRest();
     releaseWakeLock();
@@ -1208,13 +1245,14 @@
     var user = auth && auth.user;
     var name = user && (user.username || user.email) ? (user.username || user.email) : '';
     $('#user-name').textContent = name;
-    storageReady.then(loadDraftsCache).then(function () {
+    storageReady.then(loadDraftsCache).then(loadPreparedCache).then(function () {
       loadRoutines();
       resumePendingSyncs();
     });
   }
 
   function renderRoutines() {
+    renderOfflinePanel();
     var list = $('#routines-list');
     list.innerHTML = '';
 
@@ -1541,8 +1579,8 @@
         handleError(err);
         return;
       }
-      // Sem a API, tenta reabrir um rascunho salvo desta rotina com os
-      // blocos guardados nele. Se não houver, mantém o erro de sempre.
+      // Sem a API: 1) rascunho salvo desta rotina (blocos guardados nele);
+      // 2) cópia preparada pelo modo offline; 3) o erro de sempre.
       var recovered = null;
       try {
         recovered = await recoverOfflineWorkout(routine);
@@ -1559,6 +1597,35 @@
           return;
         } catch (err3) {
           console.warn('Não foi possível reabrir o rascunho offline.', err3);
+        }
+      }
+      var prepared = null;
+      try {
+        prepared = await recoverPreparedWorkout(routine);
+      } catch (err4) {
+        console.warn('Recuperação da cópia offline falhou.', err4);
+      }
+      if (prepared) {
+        try {
+          if (prepared.rest) {
+            renderRestDay({
+              day: {
+                id: prepared.dayId,
+                name: prepared.dayName || '',
+                description: prepared.dayDescription || ''
+              }
+            });
+            toast(t('workout.offlineDay', { date: prepared.date }));
+            return;
+          }
+          await openWorkoutFromParsed(routine, {
+            day: { id: prepared.dayId, name: prepared.dayName || '' },
+            iteration: prepared.iteration,
+            date: prepared.date
+          }, { blocks: prepared.blocks }, { prepared: true });
+          return;
+        } catch (err5) {
+          console.warn('Não foi possível abrir a cópia offline.', err5);
         }
       }
       $('#workout-list').innerHTML = '';
@@ -1597,6 +1664,178 @@
     return candidates[0];
   }
 
+  // ---------- modo offline (cópias preparadas das rotinas) ----------
+
+  function offlineKeyFor(routineId) {
+    return ownerKey() + '|' + routineId;
+  }
+
+  // Leitura do catálogo preparado, sempre do dono atual (API base + usuário).
+  function loadPreparedCache() {
+    offlinePrep.records = {};
+    offlinePrep.failures = [];
+    if (!storageOk || !auth) return Promise.resolve();
+    var owner = ownerKey();
+    return TreinoDB.listWorkouts(owner).then(function (rows) {
+      if (ownerKey() !== owner) return;
+      rows.forEach(function (row) {
+        if (row && row.routineId != null) offlinePrep.records[row.routineId] = row;
+      });
+    }).catch(function (err) {
+      console.warn('Não foi possível listar as cópias offline.', err);
+    });
+  }
+
+  function renderOfflinePanel() {
+    var panel = $('#offline-panel');
+    if (!panel) return;
+    panel.hidden = !auth;
+    if (!auth) return;
+
+    var total = routinesCache.length;
+    var ready = 0;
+    routinesCache.forEach(function (routine) {
+      // Rotina que falhou na última preparação não conta como pronta, mesmo
+      // que uma cópia antiga continue guardada para uso offline.
+      if (offlinePrep.records[routine.id] && offlinePrep.failures.indexOf(routine.id) === -1) ready += 1;
+    });
+
+    var button = $('#offline-prepare');
+    var status = $('#offline-status');
+    var state;
+    var text;
+    if (offlinePrep.running) {
+      state = 'preparing';
+      text = t('offlineMode.preparing', offlinePrep.progress);
+      button.disabled = true;
+      button.textContent = t('offlineMode.preparing', offlinePrep.progress);
+    } else if (!navigator.onLine) {
+      state = 'offline';
+      text = t('offlineMode.unavailable') +
+        (ready ? ' · ' + t('offlineMode.ready', { ready: ready, total: total }) : '');
+      button.disabled = true;
+      button.textContent = ready ? t('offlineMode.refresh') : t('offlineMode.prepare');
+    } else if (total > 0 && ready >= total) {
+      state = 'ready';
+      text = t('offlineMode.ready', { ready: ready, total: total });
+      button.disabled = false;
+      button.textContent = t('offlineMode.refresh');
+    } else if (ready > 0) {
+      state = 'partial';
+      text = offlinePrep.failures.length
+        ? t('offlineMode.partial', { ready: ready, total: total, failed: offlinePrep.failures.length })
+        : t('offlineMode.ready', { ready: ready, total: total });
+      button.disabled = false;
+      button.textContent = t('offlineMode.refresh');
+    } else {
+      state = 'none';
+      text = t('offlineMode.none');
+      button.disabled = false;
+      button.textContent = t('offlineMode.prepare');
+    }
+    panel.dataset.state = state;
+    status.textContent = text;
+  }
+
+  // Baixa uma cópia autocontida de cada rotina (dia atual, já com nomes,
+  // vídeos e pesos anteriores interpretados) para abrir o treino sem rede.
+  // Falha de uma rotina não apaga nem impede as demais; só um registro
+  // completo substitui o cache anterior da mesma rotina.
+  async function prepareOffline() {
+    if (offlinePrep.running || !auth || !storageOk || !navigator.onLine) return;
+    var routines = routinesCache.slice().sort(function (a, b) { return a.id - b.id; });
+    if (!routines.length) return;
+    var preparationOwner = ownerKey();
+
+    offlinePrep.running = true;
+    offlinePrep.failures = [];
+    offlinePrep.progress = { done: 0, total: routines.length };
+    renderOfflinePanel();
+
+    try {
+      var nameMap = await preloadNames().catch(function () { return new Map(); });
+      var videoMap = await loadVideos().catch(function () { return new Map(); });
+      if (ownerKey() !== preparationOwner) return;
+
+      for (var i = 0; i < routines.length; i++) {
+        if (ownerKey() !== preparationOwner) return;
+        var routine = routines[i];
+        try {
+          var sequence = await apiJSON('/api/v2/routine/' + routine.id + '/date-sequence-gym/');
+          var dayItem = pickDay(sequence);
+          if (!dayItem || !dayItem.day) throw new Error(t('workout.noDay'));
+          if (ownerKey() !== preparationOwner) return;
+
+          var record = {
+            ownerKey: preparationOwner,
+            routineId: routine.id,
+            routineName: routine.name || '',
+            dayId: dayItem.day.id,
+            dayName: dayItem.day.name || '',
+            dayDescription: dayItem.day.description || '',
+            iteration: dayItem.iteration,
+            date: dayItem.date,
+            rest: !!dayItem.day.is_rest,
+            blocks: []
+          };
+
+          if (!record.rest) {
+            var exerciseIds = [];
+            (dayItem.slots || []).forEach(function (slot) {
+              (slot.sets || []).forEach(function (set) {
+                if (set.exercise != null && exerciseIds.indexOf(set.exercise) === -1) {
+                  exerciseIds.push(set.exercise);
+                }
+              });
+            });
+            var prevWeights = await loadPreviousWeights(exerciseIds).catch(function () { return new Map(); });
+            var parsed = parseDay(dayItem, nameMap, videoMap, prevWeights);
+            if (!parsed.blocks.length) throw new Error(t('workout.noExercises'));
+            record.blocks = parsed.blocks;
+          }
+
+          if (ownerKey() !== preparationOwner) return;
+          await TreinoDB.putWorkout(preparationOwner + '|' + routine.id, record);
+          if (ownerKey() === preparationOwner) offlinePrep.records[routine.id] = record;
+        } catch (err) {
+          if (err instanceof AuthError) throw err;
+          if (ownerKey() !== preparationOwner) return;
+          console.warn('Falha ao preparar a rotina ' + routine.id + '.', err);
+          offlinePrep.failures.push(routine.id);
+        }
+        offlinePrep.progress.done += 1;
+        renderOfflinePanel();
+      }
+    } finally {
+      offlinePrep.running = false;
+      renderOfflinePanel();
+    }
+    if (ownerKey() === preparationOwner) {
+      toast(t(offlinePrep.failures.length ? 'offlineMode.donePartial' : 'offlineMode.done'));
+    }
+  }
+
+  // Cópia preparada pelo modo offline: mesma rotina e mesmo dono; prefere a
+  // data de hoje e, fora isso, a preparada mais recentemente. Nunca inventa
+  // dia nem iteração — o registro guarda o que foi selecionado na preparação.
+  async function recoverPreparedWorkout(routine) {
+    if (!storageOk || !auth) return null;
+    var rows = await TreinoDB.listWorkouts(ownerKey());
+    var today = localDateISO();
+    var candidates = rows.filter(function (row) {
+      return row && row.routineId === routine.id &&
+        (row.rest || (Array.isArray(row.blocks) && row.blocks.length));
+    });
+    if (!candidates.length) return null;
+    candidates.sort(function (a, b) {
+      var at = a.date === today ? 0 : 1;
+      var bt = b.date === today ? 0 : 1;
+      if (at !== bt) return at - bt;
+      return (b.preparedAt || 0) - (a.preparedAt || 0);
+    });
+    return candidates[0];
+  }
+
   async function openWorkoutFromParsed(routine, dayItem, parsed, opts) {
     opts = opts || {};
     var draftKey = draftKeyFor(routine.id, dayItem.day.id, dayItem.iteration);
@@ -1605,7 +1844,7 @@
     if (storageOk && !draft) {
       try {
         draft = await TreinoDB.getDraft(draftKey);
-        if (!draft && !opts.recovered) {
+        if (!draft && !opts.recovered && !opts.prepared) {
           draft = await migrateLegacyDraft(routine, dayItem, parsed, draftKey);
         }
       } catch (err) {
@@ -1688,7 +1927,7 @@
     if (draft) queueSync(draftKey);
     if (draft && (reopeningFinished || needsEnrich)) persistWorkout();
 
-    if (opts.recovered) toast(t('workout.offlineDay', { date: dayItem.date }));
+    if (opts.recovered || opts.prepared) toast(t('workout.offlineDay', { date: dayItem.date }));
     else if (draft && draftHasVisibleEntries(view)) toast(t('workout.resumed'));
   }
 
@@ -3330,11 +3569,18 @@
     return n;
   }
 
+  var syncCompleteTimer = null;
+
+  // O estado anterior fica em dataset.state: a classe one-shot de
+  // "sincronizado" só entra na transição real syncing -> ok, nunca no
+  // primeiro ok nem em atualizações repetidas do mesmo estado.
   function updateSyncStatus() {
     var box = $('#sync-status');
     if (!box) return;
     if (!view) {
       box.hidden = true;
+      box.classList.remove('sync-complete');
+      delete box.dataset.state;
       return;
     }
     var st = syncStateFor(view.draftKey);
@@ -3342,20 +3588,35 @@
     var failed = !!st.error && !running;
     var pending = pendingCountFor(view);
     box.hidden = false;
-    box.classList.remove('is-ok', 'is-pending', 'is-syncing', 'is-error');
     var label;
+    var state;
     if (running) {
-      box.classList.add('is-syncing');
+      state = 'syncing';
       label = t('sync.syncing');
     } else if (failed) {
-      box.classList.add('is-error');
+      state = 'error';
       label = t('sync.error') + (pending ? ' · ' + t('sync.pending', { n: pending }) : '');
     } else if (pending) {
-      box.classList.add('is-pending');
+      state = 'pending';
       label = t('sync.pending', { n: pending });
     } else {
-      box.classList.add('is-ok');
+      state = 'ok';
       label = t('sync.synced');
+    }
+    var previous = box.dataset.state || '';
+    if (previous !== state) {
+      box.classList.remove('is-ok', 'is-pending', 'is-syncing', 'is-error', 'sync-complete');
+      box.classList.add('is-' + state);
+      if (previous === 'syncing' && state === 'ok') {
+        // reflow para a animação poder reiniciar
+        void box.offsetWidth;
+        box.classList.add('sync-complete');
+        clearTimeout(syncCompleteTimer);
+        syncCompleteTimer = setTimeout(function () {
+          box.classList.remove('sync-complete');
+        }, 1400);
+      }
+      box.dataset.state = state;
     }
     $('#sync-label').textContent = label;
     $('#sync-retry').hidden = !failed;
@@ -3720,6 +3981,12 @@
       if (view) queueSync(view.draftKey);
       else resumePendingSyncs();
     });
+    $('#offline-prepare').addEventListener('click', function () {
+      prepareOffline().catch(function (err) {
+        if (err instanceof AuthError) handleError(err);
+        else console.warn('Preparação offline falhou.', err);
+      });
+    });
 
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
@@ -3745,10 +4012,14 @@
 
     window.addEventListener('online', function () {
       toast(t('online'));
+      renderOfflinePanel();
       if (view) queueSync(view.draftKey);
       resumePendingSyncs();
     });
-    window.addEventListener('offline', function () { toast(t('offline')); });
+    window.addEventListener('offline', function () {
+      toast(t('offline'));
+      renderOfflinePanel();
+    });
 
     if (broadcast) {
       broadcast.addEventListener('message', function (event) { onExternalDraft(event.data); });
