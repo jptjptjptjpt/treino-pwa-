@@ -54,6 +54,40 @@
     };
   }
 
+  var BASE_PRIORITY = [/full\s*body/i, /superiores/i];
+  var CARDIO_NAME = /cardio|esteira|caminhada|treadmill/i;
+
+  function availableRoutines(routines) {
+    return (Array.isArray(routines) ? routines : []).filter(function (routine) {
+      return !!(routine && routine.id != null && !routine.is_template);
+    });
+  }
+
+  // Escolhe a rotina base pelo nome (full body > superiores > primeira) e o
+  // cardio opcional só quando o NOME da rotina é de cardio — descrições não
+  // contam, para não transformar rotina de força em cardio.
+  function inferConfig(routines) {
+    var pool = availableRoutines(routines);
+    if (!pool.length) return null;
+
+    var base = null;
+    for (var i = 0; i < BASE_PRIORITY.length && !base; i++) {
+      base = pool.filter(function (routine) {
+        return BASE_PRIORITY[i].test(routine.name || '');
+      })[0] || null;
+    }
+    if (!base) base = pool[0];
+
+    var optional = pool.filter(function (routine) {
+      return String(routine.id) !== String(base.id) && CARDIO_NAME.test(routine.name || '');
+    })[0] || null;
+
+    var config = defaults();
+    config.baseRoutineId = base.id;
+    config.optionalRoutineId = optional ? optional.id : null;
+    return config;
+  }
+
   function normalize(plan, ownerKey) {
     var base = create(ownerKey);
     if (!plan || typeof plan !== 'object') return base;
@@ -199,6 +233,7 @@
   global.TreinoPlan = {
     defaults: defaults,
     create: create,
+    inferConfig: inferConfig,
     normalize: normalize,
     addDays: addDays,
     diffDays: diffDays,

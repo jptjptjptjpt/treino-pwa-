@@ -25,6 +25,7 @@
     }
 
     var blocked = false;
+    var blockedTimer = null;
     opening = new Promise(function (resolve, reject) {
       var req;
       try {
@@ -59,9 +60,13 @@
       req.onsuccess = function () {
         var conn = req.result;
         if (blocked) {
+          clearTimeout(blockedTimer);
           conn.close();
+          opening = null;
+          open().then(resolve, reject);
           return;
         }
+        clearTimeout(blockedTimer);
         db = conn;
         opening = null;
         conn.onversionchange = function () { close(); };
@@ -70,14 +75,17 @@
       };
 
       req.onerror = function () {
+        clearTimeout(blockedTimer);
         opening = null;
         reject(req.error || new Error('Falha ao abrir o banco de rascunhos.'));
       };
 
       req.onblocked = function () {
         blocked = true;
-        opening = null;
-        reject(new Error('O banco de rascunhos está bloqueado por outra aba.'));
+        blockedTimer = setTimeout(function () {
+          opening = null;
+          reject(new Error('O banco local está bloqueado por outra aba do Treino.'));
+        }, 5000);
       };
     });
 

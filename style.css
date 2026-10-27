@@ -1192,6 +1192,42 @@ input.set-input:focus { border-color: var(--accent); }
   min-width: 0;
 }
 
+.plan-warmup {
+  display: grid;
+  gap: 6px;
+  padding: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  min-width: 0;
+}
+.plan-warmup-easy {
+  color: var(--muted);
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+}
+.plan-warmup-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.plan-warmup-list li {
+  position: relative;
+  padding-left: 14px;
+  overflow-wrap: anywhere;
+}
+.plan-warmup-list li::before {
+  content: "·";
+  position: absolute;
+  left: 2px;
+  color: var(--muted-2);
+  font-weight: 800;
+}
+
 .plan-pre {
   display: grid;
   gap: 7px;

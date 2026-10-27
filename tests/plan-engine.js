@@ -69,7 +69,7 @@ check('exposes the plan engine API on window.TreinoPlan', function () {
   assert.ok(P, 'window.TreinoPlan is missing');
   ['defaults', 'create', 'normalize', 'addDays', 'diffDays', 'nextWeekday', 'occurrence',
     'upcoming', 'routineKind', 'complete', 'updateCheckin', 'clearCheckins',
-    'cardioTarget', 'adaptation'].forEach(function (name) {
+    'cardioTarget', 'adaptation', 'inferConfig'].forEach(function (name) {
     assert.strictEqual(typeof P[name], 'function', name + ' should be a function');
   });
 });
@@ -108,6 +108,94 @@ check('the first base session lands on the next Tuesday', function () {
     startTime: '20:15',
     endTime: '21:45'
   });
+});
+
+check('inferConfig matches the production routine names', function () {
+  const config = P.inferConfig([
+    { id: 22, name: 'Cardio — Esteira' },
+    { id: 8, name: 'Treino 2 — Full Body' }
+  ]);
+  assert.strictEqual(config.baseRoutineId, 8);
+  assert.strictEqual(config.optionalRoutineId, 22);
+});
+
+check('inferConfig falls back to the first routine and picks the cardio by name', function () {
+  const config = P.inferConfig([
+    { id: 1, name: 'Rotina A — Força' },
+    { id: 2, name: 'Rotina B — Cardio' },
+    { id: 3, name: 'Rotina C — Descanso' }
+  ]);
+  assert.strictEqual(config.baseRoutineId, 1);
+  assert.strictEqual(config.optionalRoutineId, 2);
+});
+
+check('inferConfig prefers a full-body base over the others', function () {
+  const config = P.inferConfig([
+    { id: 5, name: 'Superiores' },
+    { id: 4, name: 'Full Body A' },
+    { id: 6, name: 'Pernas' }
+  ]);
+  assert.strictEqual(config.baseRoutineId, 4);
+  assert.strictEqual(config.optionalRoutineId, null);
+});
+
+check('inferConfig accepts an upper-body routine when there is no full body', function () {
+  const config = P.inferConfig([
+    { id: 3, name: 'Pernas' },
+    { id: 5, name: 'Treino de Superiores' }
+  ]);
+  assert.strictEqual(config.baseRoutineId, 5);
+});
+
+check('inferConfig keeps every other config default', function () {
+  const config = P.inferConfig([{ id: 8, name: 'Treino 2 — Full Body' }, { id: 22, name: 'Cardio — Esteira' }]);
+  assert.deepStrictEqual(Object.keys(config).sort(), Object.keys(P.defaults()).sort());
+  assert.strictEqual(config.baseWeekday, 2);
+  assert.strictEqual(config.optionalWeekday, 6);
+  assert.strictEqual(config.startTime, '20:15');
+  assert.strictEqual(config.endTime, '21:45');
+  assert.strictEqual(config.optionalTarget, 0.5);
+  assert.strictEqual(config.phase, 'conditioning');
+});
+
+check('inferConfig ignores templates', function () {
+  const config = P.inferConfig([
+    { id: 9, name: 'Full Body', is_template: true },
+    { id: 8, name: 'Treino 2 — Full Body' },
+    { id: 22, name: 'Cardio — Esteira', is_template: true }
+  ]);
+  assert.strictEqual(config.baseRoutineId, 8);
+  assert.strictEqual(config.optionalRoutineId, null, 'a template must never become the optional routine');
+});
+
+check('inferConfig returns null when there is no usable routine', function () {
+  assert.strictEqual(P.inferConfig([]), null);
+  assert.strictEqual(P.inferConfig(null), null);
+  assert.strictEqual(P.inferConfig(undefined), null);
+  assert.strictEqual(P.inferConfig([{ id: 9, name: 'Full Body', is_template: true }]), null);
+  assert.strictEqual(P.inferConfig([{ name: 'Sem id' }]), null);
+});
+
+check('inferConfig reads cardio from the name only, never the description', function () {
+  const config = P.inferConfig([
+    { id: 1, name: 'Treino 1 — Força', description: '20 min de esteira no fim' },
+    { id: 2, name: 'Treino 2 — Full Body', description: 'cardio opcional depois da força' }
+  ]);
+  assert.strictEqual(config.baseRoutineId, 2);
+  assert.strictEqual(config.optionalRoutineId, null);
+});
+
+check('inferConfig never repeats the base as the optional routine', function () {
+  const config = P.inferConfig([{ id: 1, name: 'Full Body Cardio' }]);
+  assert.strictEqual(config.baseRoutineId, 1);
+  assert.strictEqual(config.optionalRoutineId, null);
+});
+
+check('inferConfig does not mutate the catalog', function () {
+  const routines = [{ id: 8, name: 'Treino 2 — Full Body' }, { id: 22, name: 'Cardio — Esteira' }];
+  const snapshot = JSON.parse(JSON.stringify(routines));
+  P.inferConfig(routines);
+  assert.deepStrictEqual(routines, snapshot);
 });
 
 check('the first optional session lands on the next Saturday', function () {

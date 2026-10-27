@@ -628,6 +628,11 @@ async function planDashboard(session) {
     const txt = (sel) => { const n = q(sel); return n ? n.textContent.replace(/\\s+/g, ' ').trim() : null; };
     const kind = q('.plan-next .plan-kind');
     const metaList = q('.plan-next .plan-meta');
+    const warmNode = q('.plan-next .plan-warmup');
+    const warmText = (sel) => {
+      const n = warmNode ? warmNode.querySelector(sel) : null;
+      return n ? n.textContent.replace(/\\s+/g, ' ').trim() : null;
+    };
     return {
       visible: !!q('#plan-dashboard') && !q('#plan-dashboard').hidden,
       title: txt('#plan-dashboard-title'),
@@ -637,6 +642,13 @@ async function planDashboard(session) {
       kind: kind ? kind.textContent.trim() : null,
       routine: txt('.plan-routine'),
       meta: metaList ? Array.from(metaList.querySelectorAll('li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim()) : [],
+      warmup: warmNode ? {
+        variant: warmNode.getAttribute('data-variant'),
+        title: warmText('.plan-label'),
+        easy: warmText('.plan-warmup-easy'),
+        items: Array.from(warmNode.querySelectorAll('.plan-warmup-list li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim()),
+        note: warmText('.plan-hint')
+      } : null,
       start: txt('#plan-start'),
       startVisible: !!q('#plan-start'),
       upcoming: Array.from(document.querySelectorAll('.plan-upcoming li')).map((li) => {
@@ -2498,24 +2510,35 @@ async function switchOwner(session, username) {
 }
 
 async function c32PlanoAdaptativo() {
-  console.log('\n== C32 — plano adaptativo: defaults, datas, check-ins e cardio ==');
+  console.log('\n== C32 — plano adaptativo: auto-configuração, datas, aquecimento e cardio ==');
   await resetMock();
   const s = await openSession({ date: '2026-10-23', user: 'plano-c32' });
   const ownerBase = API_BASE.replace(/\/+$/, '');
   try {
     await waitFor(s.cdp, "!document.querySelector('#plan-dashboard').hidden", 20000);
-    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
 
     let d = await planDashboard(s);
     let sheet = await planConfigSheet(s);
     check('C32 painel do plano visível no primeiro uso', d.visible === true, d);
-    checkIncludes('C32 primeiro uso convida a configurar', d.setup, 'Escolha a rotina base');
-    checkEq('C32 folha de configuração abre sozinha', sheet.hidden, false);
+    checkEq('C32 folha de configuração não abre sozinha', sheet.hidden, true);
+
+    const auto = await planRecord(s);
+    checkEq('C32 auto-configuração grava sob o dono da conta', auto.owner, ownerBase + '::plano-c32');
+    check('C32 auto-configuração escolhe a base e o cardio pelo catálogo',
+      !!auto.record && auto.record.configured === true &&
+      String(auto.record.config.baseRoutineId) === '1' &&
+      String(auto.record.config.optionalRoutineId) === '2', auto.record && auto.record.config);
+
+    await click(s, '#plan-settings');
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 10000);
+    sheet = await planConfigSheet(s);
     checkEq('C32 título da folha', sheet.title, 'Configurar seu plano');
     checkEq('C32 catálogo de rotinas na folha', sheet.baseOptions, 4);
     check('C32 padrões terça/sábado 20:15–21:45',
       sheet.baseWeekday === '2' && sheet.optWeekday === '6' &&
       sheet.start === '20:15' && sheet.end === '21:45', sheet);
+    check('C32 folha já vem com a escolha inferida', sheet.base === '1' && sheet.opt === '2', sheet);
     checkEq('C32 foco no seletor de rotina base', sheet.focused, 'plan-base-routine');
 
     await setPlanConfig(s, { base: '1', opt: '' });
@@ -2535,9 +2558,14 @@ async function c32PlanoAdaptativo() {
     checkEq('C32 próxima sessão é a terça seguinte', d.nextDate, planDateLabel('2026-10-27'));
     checkEq('C32 tipo da próxima sessão', d.kind, 'Rotina base');
     checkEq('C32 rotina da próxima sessão', d.routine, 'Rotina A — Força');
-    check('C32 janela, aquecimento e cardio no painel',
-      d.meta[0] === 'Janela 20:15–21:45' && /5–10 min/.test(d.meta[1] || '') &&
-      /até 10 min/.test(d.meta[2] || ''), d.meta);
+    check('C32 janela e cardio no painel',
+      d.meta.length === 2 && d.meta[0] === 'Janela 20:15–21:45' &&
+      /até 10 min/.test(d.meta[1] || ''), d.meta);
+    check('C32 aquecimento rotativo começa na variante A',
+      !!d.warmup && d.warmup.variant === 'a' && d.warmup.title === 'Aquecimento' &&
+      /5–8 min de esteira/.test(d.warmup.easy || '') &&
+      d.warmup.items.length === 3 && d.warmup.items[0] === 'Gato-vaca — 8 repetições lentas' &&
+      /^Movimentos leves/.test(d.warmup.note || ''), d.warmup);
     checkEq('C32 botão de iniciar rotina', d.start, 'Iniciar rotina');
     check('C32 painel configurado mostra fase, ajustes e início',
       d.phaseHidden === false && d.settingsHidden === false && d.startVisible === true, d);
@@ -2547,21 +2575,28 @@ async function c32PlanoAdaptativo() {
         planDateLabel('2026-11-17')].join(' | '), d.upcoming);
     checkEq('C32 sem linha de cardio opcional', d.optionalRows, 0);
 
-    // Outro usuário no mesmo aparelho não herda o plano configurado.
+    // Outro usuário no mesmo aparelho não herda o plano configurado: recomeça
+    // do zero e passa pela mesma auto-configuração, sem abrir a folha.
     await switchOwner(s, 'plano-c32-outro');
-    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
     d = await planDashboard(s);
-    checkIncludes('C32 outro dono recomeça sem plano', d.setup, 'Escolha a rotina base');
-    checkEq('C32 outro dono não vê botão de iniciar', d.startVisible, false);
+    checkEq('C32 outro dono não vê a folha de configuração',
+      (await planConfigSheet(s)).hidden, true);
+    check('C32 outro dono recebe plano inferido do catálogo',
+      d.nextDate === planDateLabel('2026-10-24') && d.settingsHidden === false, d);
     const outro = await planRecord(s, ownerBase + '::plano-c32-outro');
     check('C32 plano não vaza para outro dono',
-      outro.record === null || outro.record.configured === false, outro.record && outro.record.configured);
+      !!outro.record && outro.record.configured === true &&
+      String(outro.record.config.baseRoutineId) === '1' &&
+      String(outro.record.config.optionalRoutineId) === '2',
+      outro.record && outro.record.config);
 
     await switchOwner(s, 'plano-c32');
     await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
     d = await planDashboard(s);
     check('C32 plano configurado volta ao dono original',
       d.nextDate === planDateLabel('2026-10-27') && d.settingsHidden === false, d);
+    checkEq('C32 escolha base-only do dono é preservada', d.optionalRows, 0);
     checkEq('C32 folha não reabre com plano pronto', (await planConfigSheet(s)).hidden, true);
 
     await setPlanPre(s, 'poor', 'tired');
@@ -2608,8 +2643,11 @@ async function c32PlanoAdaptativo() {
     await waitFor(s.cdp, "document.body.dataset.screen === 'screen-routines'", 10000);
     d = await planDashboard(s);
     checkEq('C32 próxima base conta da data real', d.nextDate, planDateLabel('2026-10-30'));
+    check('C32 aquecimento gira para a variante B após uma base',
+      !!d.warmup && d.warmup.variant === 'b' &&
+      d.warmup.items[0] === 'Rotação externa isométrica na parede — 20 s por lado', d.warmup);
     check('C32 cardio não progride com esforço intenso e sono ruim',
-      /até 10 min/.test(d.meta[2] || ''), d.meta[2]);
+      /até 10 min/.test(d.meta[1] || ''), d.meta[1]);
     const target = await evaluate(s.cdp, `(async () => {
       const auth = JSON.parse(localStorage.getItem('treino.auth.v1'));
       const owner = (new URLSearchParams(location.search).get('api') || location.origin)
@@ -2650,7 +2688,7 @@ async function c32PlanoAdaptativo() {
     await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
     d = await planDashboard(s);
     check('C32 plano sobrevive ao reload',
-      d.nextDate === planDateLabel('2026-10-30') && /até 10 min/.test(d.meta[2] || '') &&
+      d.nextDate === planDateLabel('2026-10-30') && /até 10 min/.test(d.meta[1] || '') &&
       d.settingsHidden === false, d);
   } finally {
     await close(s);
@@ -2662,7 +2700,11 @@ async function c33PlanoAdiantadoOffline() {
   await resetMock();
   const s = await openSession({ date: '2026-10-23', user: 'plano-c33' });
   try {
-    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+    checkEq('C33 plano nasce configurado pelo catálogo',
+      (await planConfigSheet(s)).hidden, true);
+    await click(s, '#plan-settings');
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 10000);
     await setPlanConfig(s, { base: '1', opt: '', baseWeekday: '1' });
     await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
 
@@ -2731,7 +2773,11 @@ async function c34PlanoLayoutI18n() {
   await resetMock();
   const s = await openSession({ date: '2026-10-23', user: 'plano-c34' });
   try {
-    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+    checkEq('C34 plano nasce configurado pelo catálogo',
+      (await planConfigSheet(s)).hidden, true);
+    await click(s, '#plan-settings');
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 10000);
     await setPlanConfig(s, { base: '1', opt: '2', baseWeekday: '3', optWeekday: '6' });
     await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
 
@@ -2774,14 +2820,16 @@ async function c34PlanoLayoutI18n() {
     d = await planDashboard(s);
     check('C34 painel do plano em inglês',
       d.title === 'Your plan' && d.start === 'Start routine' &&
-      /up to \d+ min/.test(d.meta[2] || '') &&
+      /up to \d+ min/.test(d.meta[1] || '') &&
+      !!d.warmup && d.warmup.title === 'Warm-up' && /easy treadmill/.test(d.warmup.easy || '') &&
       d.nextDate === planDateLabel('2026-10-24', 'en-US'), d);
 
     await pickLang(s, 'es');
     d = await planDashboard(s);
     check('C34 painel do plano em espanhol',
       d.title === 'Tu plan' && d.start === 'Iniciar rutina' &&
-      /hasta \d+ min/.test(d.meta[2] || '') &&
+      /hasta \d+ min/.test(d.meta[1] || '') &&
+      !!d.warmup && d.warmup.title === 'Calentamiento' &&
       d.nextDate === planDateLabel('2026-10-24', 'es-ES'), d);
 
     await s.cdp.send('Emulation.clearDeviceMetricsOverride');
@@ -2795,9 +2843,15 @@ async function c35AgendaDiaria() {
   await resetMock();
   const s = await openSession({ date: '2026-10-27', user: 'plano-c35' });
   try {
-    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
-    await setPlanConfig(s, { base: '1', opt: '2', baseWeekday: '2', optWeekday: '6' });
-    await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha ao salvar');
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+    const c35rec = await planRecord(s);
+    check('C35 auto-configuração entrega os padrões esperados pela agenda',
+      !!c35rec.record && c35rec.record.configured === true &&
+      String(c35rec.record.config.baseRoutineId) === '1' &&
+      String(c35rec.record.config.optionalRoutineId) === '2' &&
+      String(c35rec.record.config.baseWeekday) === '2' &&
+      String(c35rec.record.config.optionalWeekday) === '6', c35rec.record && c35rec.record.config);
+    checkEq('C35 folha de configuração fica fechada', (await planConfigSheet(s)).hidden, true);
 
     let a = await planAgenda(s);
     const dates = a.rows.map((row) => row.date);
@@ -2875,58 +2929,118 @@ async function c35AgendaDiaria() {
   }
 }
 
-/* O plano só vale depois que o IndexedDB confirma a gravação. Se putPlan
- * rejeitar (quota, outra aba presa no upgrade, etc.), a folha fica aberta com
- * o erro, sem toast de sucesso e sem nada persistido: reabrir o app volta ao
- * primeiro uso e um novo salvamento, com o putPlan bom, configura de verdade. */
+/* O plano só vale depois que o IndexedDB confirma a gravação, e o auto-default
+ * passa pelo mesmo caminho: se putPlan rejeitar (quota, outra aba presa no
+ * upgrade, etc.), o painel volta ao primeiro uso com o aviso de falha, sem
+ * abrir a folha e sem "Plano salvo". Com o putPlan bom o plano se resolve
+ * sozinho no reload; no salvamento manual a folha fica aberta com o erro até
+ * um retry dar certo. */
 async function c36PlanoFalhaAoSalvar() {
-  console.log('\n== C36 — falha ao gravar o plano mantém a folha aberta ==');
+  console.log('\n== C36 — falha ao gravar o plano não trava o onboarding ==');
   const SAVE_ERROR = 'Não consegui salvar o plano neste aparelho. ' +
     'Feche outras abas ou janelas do Treino e tente de novo.';
   await resetMock();
   const s = await openSession({ date: '2026-10-23', user: 'plano-c36' });
+  // Intercepta a publicação do TreinoDB (db.js faz window.TreinoDB = {...})
+  // só quando a flag manda falhar, para derrubar também a gravação automática.
+  const failScript = `(() => {
+    if (localStorage.getItem('treino.test.failPlanSave') !== '1') return;
+    try {
+      let current = null;
+      Object.defineProperty(window, 'TreinoDB', {
+        configurable: true,
+        get: function () { return current; },
+        set: function (value) {
+          try {
+            if (value && typeof value.putPlan === 'function') {
+              value.__c36RealPutPlan = value.putPlan;
+              value.putPlan = function () {
+                return Promise.reject(new Error('falha simulada de gravação'));
+              };
+              value.putPlan.__c36Stub = true;
+            }
+          } catch (err) { /* objeto travado: segue sem stub */ }
+          current = value;
+        }
+      });
+    } catch (err) { /* sem defineProperty: o app grava normalmente */ }
+  })();`;
   try {
-    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+    // Primeira volta: o plano nasce sozinho, sem folha aberta e sem prompt.
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+    const first = await planRecord(s);
+    check('C36 auto-configuração inicial grava plano válido',
+      !!first.record && first.record.configured === true &&
+      String(first.record.config.baseRoutineId) === '1' &&
+      String(first.record.config.optionalRoutineId) === '2', first.record && first.record.config);
+    checkEq('C36 primeira volta termina com a folha fechada', (await planConfigSheet(s)).hidden, true);
 
-    await evaluate(s.cdp, `(() => {
-      window.__c36RealPutPlan = window.TreinoDB.putPlan;
-      function stub() { return Promise.reject(new Error('falha simulada de gravação')); }
-      stub.__c36Stub = true;
-      window.TreinoDB.putPlan = stub;
+    // A partir daqui toda gravação do plano falha, inclusive a automática.
+    await s.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: failScript });
+    await evaluate(s.cdp, `(async () => {
+      const key = (new URLSearchParams(location.search).get('api') || location.origin)
+        .replace(/\\/+$/, '') + '::' + JSON.parse(localStorage.getItem('treino.auth.v1')).user.username;
+      await window.TreinoDB.deletePlan(key);
+      localStorage.setItem('treino.test.failPlanSave', '1');
       return 1;
     })()`);
+    await reload(s, "!document.querySelector('#plan-dashboard').hidden");
+    await until(async () => evaluate(s.cdp,
+      "!document.querySelector('#storage-error').hidden"), 20000, 'aviso de armazenamento visível');
 
-    await setPlanConfig(s, { base: '1', opt: '' });
+    const failedDash = await planDashboard(s);
+    checkEq('C36 falha não abre a folha de configuração', (await planConfigSheet(s)).hidden, true);
+    checkIncludes('C36 falha deixa o painel em primeiro uso', failedDash.setup, 'Escolha a rotina base');
+    checkEq('C36 falha não mostra iniciar rotina', failedDash.startVisible, false);
+    checkEq('C36 falha não grava plano no IndexedDB', (await planRecord(s)).record, null);
+
+    const toastFailed = await evaluate(s.cdp, `(() => {
+      const node = document.querySelector('#toast');
+      return { hidden: node.hidden, text: node.textContent.trim() };
+    })()`);
+    checkEq('C36 falha avisa que não conseguiu salvar', toastFailed.text, SAVE_ERROR);
+    check('C36 falha nunca diz plano salvo', toastFailed.text !== 'Plano salvo', toastFailed);
+
+    // Flag desligada: o app volta a gravar e o plano se resolve sozinho.
+    await evaluate(s.cdp, "localStorage.setItem('treino.test.failPlanSave', '0'); 1");
+    await reload(s, "!!document.querySelector('#plan-start')");
+    const healed = await planRecord(s);
+    check('C36 sem falha o plano volta a ser gravado',
+      !!healed.record && healed.record.configured === true &&
+      String(healed.record.config.baseRoutineId) === '1' &&
+      String(healed.record.config.optionalRoutineId) === '2', healed.record && healed.record.config);
+    checkEq('C36 sem falha o aviso de armazenamento some',
+      await evaluate(s.cdp, "document.querySelector('#storage-error').hidden"), true);
+
+    // Falha no salvamento manual: a folha fica aberta com o erro e um novo
+    // salvamento, já com o putPlan bom, configura de verdade.
+    await evaluate(s.cdp, `(() => {
+      window.__c36RealPutPlan = window.TreinoDB.putPlan;
+      window.TreinoDB.putPlan = function () {
+        return Promise.reject(new Error('falha simulada de gravação'));
+      };
+      return 1;
+    })()`);
+    await click(s, '#plan-settings');
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 10000);
+    await setPlanConfig(s, { end: '22:00' });
     await until(async () => (await planConfigSheet(s)).error !== null, 10000, 'erro de gravação na folha');
 
     const failed = await planConfigSheet(s);
     checkEq('C36 folha continua aberta após falha ao gravar', failed.hidden, false);
     checkEq('C36 folha mostra o erro de gravação', failed.error, SAVE_ERROR);
     checkEq('C36 foco volta para a rotina base', failed.focused, 'plan-base-routine');
-
-    const toastNow = await evaluate(s.cdp, `(() => {
-      const node = document.querySelector('#toast');
-      return { hidden: node.hidden, text: node.textContent.trim() };
-    })()`);
-    check('C36 falha não mostra toast de plano salvo',
-      toastNow.hidden === true || toastNow.text !== 'Plano salvo', toastNow);
-
-    checkEq('C36 falha não grava plano no IndexedDB', (await planRecord(s)).record, null);
-
-    await reload(s, "!document.querySelector('#plan-config-sheet').hidden");
-    const afterReload = await planDashboard(s);
-    checkIncludes('C36 reload volta ao primeiro uso', afterReload.setup, 'Escolha a rotina base');
-    checkEq('C36 reload não mostra iniciar rotina', afterReload.startVisible, false);
-    checkEq('C36 reload não encontra plano gravado', (await planRecord(s)).record, null);
+    const kept = await planRecord(s);
+    check('C36 falha manual não altera o plano gravado',
+      kept.record.config.endTime === '21:45', kept.record.config);
 
     const restored = await evaluate(s.cdp, `(() => {
-      const current = window.TreinoDB.putPlan;
-      if (current.__c36Stub) window.TreinoDB.putPlan = window.__c36RealPutPlan || current;
+      window.TreinoDB.putPlan = window.__c36RealPutPlan;
       return !window.TreinoDB.putPlan.__c36Stub;
     })()`);
     checkEq('C36 putPlan original restaurado', restored, true);
 
-    await setPlanConfig(s, { base: '1', opt: '' });
+    await setPlanConfig(s, { end: '22:00' });
     await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha no salvamento');
     const toastSaved = await evaluate(s.cdp, `(() => {
       const node = document.querySelector('#toast');
@@ -2943,17 +3057,20 @@ async function c36PlanoFalhaAoSalvar() {
     checkEq('C36 retry grava sob o dono da conta', saved.owner,
       API_BASE.replace(/\/+$/, '') + '::plano-c36');
     check('C36 retry grava a configuração do plano',
-      saved.record.configured === true && String(saved.record.config.baseRoutineId) === '1', saved.record);
+      saved.record.configured === true && String(saved.record.config.baseRoutineId) === '1' &&
+      saved.record.config.endTime === '22:00', saved.record.config);
 
     let d = await planDashboard(s);
     check('C36 retry configura o painel',
       d.startVisible === true && d.start === 'Iniciar rotina' &&
-      d.nextDate === planDateLabel('2026-10-27') && d.settingsHidden === false, d);
+      d.nextDate === planDateLabel('2026-10-24') && d.settingsHidden === false &&
+      d.meta[0] === 'Janela 20:15–22:00', d);
 
     await reload(s, "!!document.querySelector('#plan-start')");
     d = await planDashboard(s);
     check('C36 plano salvo sobrevive ao reload',
-      d.nextDate === planDateLabel('2026-10-27') && d.settingsHidden === false, d);
+      d.nextDate === planDateLabel('2026-10-24') && d.settingsHidden === false &&
+      d.meta[0] === 'Janela 20:15–22:00', d);
     checkEq('C36 folha não reabre com o plano salvo', (await planConfigSheet(s)).hidden, true);
   } finally {
     await close(s);

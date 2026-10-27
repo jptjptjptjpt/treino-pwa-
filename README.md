@@ -40,10 +40,11 @@ the browser, and it behaves like a native app.
   reporting. Prepared routines open without network even before a draft exists.
 - **Living local plan** — a plan layered on top of wger: a Tuesday **base**
   session and an optional Saturday session with a flexible target of roughly
-  half the weeks (an every-other-week cadence, not an obligation). Choose the
-  routine for each slot and the usual start/end time. The home screen shows a
-  day-by-day agenda for the next 7 days (with recovery days marked) followed by
-  the longer 4-week schedule.
+  half the weeks (an every-other-week cadence, not an obligation). When a full
+  body routine and a treadmill/cardio routine are available, the app configures
+  them automatically; settings remain available for changes. The home screen
+  shows a day-by-day agenda for the next 7 days (with recovery days marked)
+  followed by the longer 4-week schedule.
 - **Dates that follow what you actually did** — finishing early or late
   re-anchors the next base or optional date from the day you really trained.
   Sessions close to the planned date count for that slot; anything further away
@@ -54,9 +55,10 @@ the browser, and it behaves like a native app.
   under the signed-in account, so they survive reloads and work offline.
   Check-ins are optional and can be cleared without touching workout history in
   wger.
-- **Warm-up and wellness guidance** — a general warm-up note plus non-medical
-  reminders about food, sleep and how you feel before and after training. No
-  calorie targets and no medical claims or diagnosis.
+- **Varied warm-up and wellness guidance** — an easy treadmill start plus a
+  rotation of hip/core, shoulder/posture and whole-body activation exercises,
+  with non-medical reminders about food, sleep and how you feel before and
+  after training. No calorie targets and no medical claims or diagnosis.
 - **Three languages** — pt-BR, English and Spanish, including exercise names
   from wger translations with pt-BR fallback.
 - **Light theme** and a bottom-sheet UI tuned for phones.

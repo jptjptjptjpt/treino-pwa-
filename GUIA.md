@@ -73,9 +73,10 @@ Endereço: **https://SEU-DOMINIO/treino/**
 
 ## 4. Plano adaptativo (rotina viva)
 
-- **Configurar**: escolha qual rotina é a **base** (terça) e qual é a **opcional**
-  (sábado), e ajuste o horário de início e fim. A opcional tem alvo flexível de
-  ~50% — na prática, a cada duas semanas; é uma meta, não uma obrigação.
+- **Configuração automática**: o app escolhe sozinho a rotina **Full Body** como
+  base de terça e **Cardio — Esteira** como opcional de sábado, 20h15–21h45. Use
+  **Configurar** só se quiser mudar. A opcional tem alvo flexível de ~50% — na
+  prática, a cada duas semanas; é uma meta, não uma obrigação.
 - **Próximas datas**: a agenda dos **próximos 7 dias** mostra cada dia, com a
   rotina e o horário nos dias agendados e **Recuperação / sem treino** nos demais.
   Abaixo dela, a lista das próximas 4 semanas mostra o planejamento mais longo.
@@ -98,8 +99,10 @@ Endereço: **https://SEU-DOMINIO/treino/**
 
 ## 5. Aquecimento, alimentação e recuperação
 
-- **Antes do treino**: faça 5–10 minutos de aquecimento geral (caminhada ou
-  bicicleta leve, mobilidade) e use as primeiras séries com carga mais leve.
+- **Antes do treino**: o plano sugere 5–8 minutos de esteira leve e alterna
+  três grupos de mobilidade/ativação — quadril e core, ombros e postura, ou
+  ativação global — para o aquecimento não ficar repetitivo. Use as primeiras
+  séries com carga mais leve.
 - **Comida**: uma refeição leve 1–2 horas antes costuma ajudar; beba água durante
   o treino e, depois, faça uma refeição normal com proteína e carboidrato. O app
   não conta calorias nem prescreve dieta — são orientações gerais.

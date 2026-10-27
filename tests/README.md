@@ -83,6 +83,33 @@ Endpoints de controle (fora de `/api`):
 | `GET /__reset` | limpa o log, as falhas programadas, sessões/logs e reinicia os ids |
 | `POST /__fail` | programa falhas: `{ method, match, count, status }` — as próximas `count` requisições cujo caminho contenha `match` respondem `status` antes de gravar; com `after: true`, a gravação acontece e só a resposta falha |
 
+### Plano adaptativo no mock
+
+O onboarding não pede nada: quando o catálogo chega, `TreinoPlan.inferConfig`
+escolhe a rotina base e o cardio opcional, e o plano é gravado e fechado
+sozinho. Com as rotinas do mock isso significa **base `1 Rotina A — Força`**
+(primeira rotina, nenhuma casa com `full body`/`superiores`) e **opcional
+`2 Rotina B — Cardio`** (única cujo *nome* casa com `/cardio|esteira|caminhada|treadmill/i`;
+descrição nunca conta). Templates (`9 Template — Full Body`) são ignorados, e a
+opcional nunca repete a base. Na produção o mesmo motor acha `Treino 2 — Full
+Body` e `Cardio — Esteira`.
+
+Consequências para escrever cenários:
+
+- Não espere a folha de configuração abrir no primeiro uso — ela só aparece
+  quando não há como inferir a base (catálogo vazio ou ilegível). Para mexer na
+  configuração, clique em `#plan-settings`.
+- `C34`/`C35` contam com os padrões inferidos (terça/sábado, 20:15–21:45); quem
+  precisa de outro dia abre a folha e salva.
+- O aquecimento do dashboard gira por `baseDone % 3`: variante A sem conclusão
+  base, B depois da primeira, C depois da segunda. Os três começam com 5–8 min
+  de esteira fácil (`.plan-warmup-easy`) e trazem três itens em
+  `.plan-warmup-list`.
+- `C36` simula falha de gravação com uma flag de `localStorage`
+  (`treino.test.failPlanSave`) que um script de `Page.addScriptToEvaluateOnNewDocument`
+  lê para trocar `TreinoDB.putPlan` por uma rejeição — assim a falha atinge
+  também o auto-default.
+
 ### Determinismo
 
 Cada aba recebe, via `Page.addScriptToEvaluateOnNewDocument`, um `Date`
@@ -136,11 +163,11 @@ uma aba relacionada sem limpar o armazenamento compartilhado.
 | `C29` | animação `sync-complete` só na transição `syncing → ok`, com remoção automática e sem reexecução em updates repetidos |
 | `C30` | cold start sem API: abrir força/cardio/descanso preparados sem rascunho e registrar no dia/iteração corretos |
 | `C31` | painel offline em inglês/espanhol e sem overflow em 360 px |
-| `C32` | plano adaptativo: defaults terça/sábado 20:15–21:45 no primeiro uso, plano persistido por dono (sem vazar para outro usuário), próximas datas, check-ins de pré-sono/energia e esforço/humor em uma única conclusão idempotente ao reabrir, cardio que não progride com treino intenso e sono ruim, limpar bem-estar preservando a conclusão, e painel após reload |
-| `C33` | conclusão adiantada consome a data planejada e a próxima base conta da data real + 7; dashboard e folha de configuração abrem offline após reload, com salvamento local refletido no painel |
-| `C34` | painel do plano a 360 px (dashboard e folha sem overflow) e renderização em inglês e espanhol, incluindo a sessão opcional de cardio |
-| `C35` | agenda "Próximos 7 dias" acima da lista de 4 semanas: sete dias locais consecutivos, base de 27/10 e opcional de sábado com rotina e horário, dias livres como "Recuperação / sem treino", traduções pt-BR/en/es, semântica de lista e ausência de overflow a 360 px |
-| `C36` | falha ao gravar o plano (`putPlan` rejeitando): folha segue aberta com o erro de gravação, foco na rotina base, sem toast de sucesso e sem nada no IndexedDB; reload volta ao primeiro uso; com o `putPlan` original restaurado, novo salvamento fecha a folha, mostra o toast, persiste sob o dono da conta e configura o painel, sobrevivendo ao reload |
+| `C32` | plano adaptativo: onboarding sem prompt (a inferência escolhe `Rotina A — Força` como base e `Rotina B — Cardio` como opcional, grava e fecha a folha sozinha), folha só abre em "Configurar" já com a escolha inferida, plano persistido por dono (sem vazar para outro usuário, e sem sobrescrever a escolha base-only do dono), próximas datas, aquecimento rotativo (variante A → B conforme as sessões base concluídas), check-ins de pré-sono/energia e esforço/humor em uma única conclusão idempotente ao reabrir, cardio que não progride com treino intenso e sono ruim, limpar bem-estar preservando a conclusão, e painel após reload |
+| `C33` | conclusão adiantada consome a data planejada e a próxima base conta da data real + 7; plano nasce configurado (folha fechada), dashboard e folha de configuração abrem offline após reload, com salvamento local refletido no painel |
+| `C34` | painel do plano a 360 px (dashboard e folha sem overflow) e renderização em inglês e espanhol, incluindo a sessão opcional de cardio e o título do aquecimento traduzido |
+| `C35` | agenda "Próximos 7 dias" acima da lista de 4 semanas: auto-configuração entrega os dias que a agenda espera, sete dias locais consecutivos, base de 27/10 e opcional de sábado com rotina e horário, dias livres como "Recuperação / sem treino", traduções pt-BR/en/es, semântica de lista e ausência de overflow a 360 px |
+| `C36` | falha ao gravar o plano (`putPlan` rejeitando, inclusive no auto-default): o painel volta ao primeiro uso com o aviso de armazenamento e o toast de erro, sem abrir a folha, sem "Plano salvo" e sem nada no IndexedDB; desligada a falha, o reload auto-configura de novo; no salvamento manual a folha fica aberta com o erro de gravação e o foco na rotina base, e com o `putPlan` original restaurado o retry fecha a folha, mostra o toast, persiste sob o dono da conta e configura o painel, sobrevivendo ao reload |
 
 ## WebKit e iPhone
 

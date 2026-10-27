@@ -470,15 +470,17 @@ async function gotoApp(page) {
   await waitRoutines(page);
 }
 
-// O app abre a folha de configuração do plano sozinho enquanto o plano não
-// estiver configurado; a sobreposição intercepta cliques de ponteiro nos
-// cenários que não tratam do plano. Fecha pelo botão real ("Agora não") e só
-// espera a abertura por alguns segundos, caso a folha não venha.
+// Com o onboarding inferido do catálogo, a folha de configuração do plano só
+// abre sozinha quando não há como inferir a rotina base (catálogo vazio ou
+// ilegível). Nos cenários que não tratam do plano, se ela aparecer, a
+// sobreposição intercepta cliques de ponteiro — então fecha pelo botão real
+// ("Agora não") e espera só alguns segundos por uma abertura que normalmente
+// não vem.
 async function dismissPlanSheet(page) {
   const opened = await until(() => page.evaluate(() => {
     const sheet = document.querySelector('#plan-config-sheet');
     return !!sheet && !sheet.hidden;
-  }), 5000, 'folha de configuração do plano').catch(() => null);
+  }), 2000, 'folha de configuração do plano').catch(() => null);
   if (opened) {
     await page.evaluate(() => {
       const close = document.querySelector('#plan-config-close');
@@ -746,11 +748,12 @@ async function scenarioOffline(browser, auth) {
   }
 }
 
-/* Plano adaptativo no WebKit: configuração (base na terça, opcional no
- * sábado), próxima data persistida depois de um reload, check-in pré-treino,
- * conclusão antecipada com reancoragem e leitura do plano com a rede
- * desligada. O plano só existe no IndexedDB (não há endpoint para ele), então
- * esse último passo é o "dashboard offline" possível neste nível. */
+/* Plano adaptativo no WebKit: auto-configuração pelo catálogo (base na terça,
+ * opcional no sábado) sem a folha abrir sozinha, ajuste da janela pela folha,
+ * próxima data persistida depois de um reload, check-in pré-treino, conclusão
+ * antecipada com reancoragem e leitura do plano com a rede desligada. O plano
+ * só existe no IndexedDB (não há endpoint para ele), então esse último passo é
+ * o "dashboard offline" possível neste nível. */
 async function scenarioPlan(browser, auth) {
   console.log('\n== Preflight WebKit — plano adaptativo ==');
   await resetMock();
@@ -842,6 +845,32 @@ async function scenarioPlan(browser, auth) {
   try {
     await gotoApp(page);
 
+    // Onboarding sem prompt: o plano nasce configurado a partir do catálogo e
+    // a folha de configuração não chega a abrir.
+    const inferred = await until(() => page.evaluate(async () => {
+      const owner = (new URLSearchParams(location.search).get('api') || location.origin)
+        .replace(/\/+$/, '') + '::' +
+        JSON.parse(localStorage.getItem('treino.auth.v1')).user.username;
+      const plan = await window.TreinoDB.getPlan(owner);
+      if (!plan || !plan.configured) return false;
+      return {
+        base: String(plan.config.baseRoutineId),
+        opt: String(plan.config.optionalRoutineId),
+        start: plan.config.startTime,
+        end: plan.config.endTime
+      };
+    }), 15000, 'plano auto-configurado pelo catálogo');
+    check('Onboarding infere a rotina base e o cardio sem prompt',
+      inferred.base === '1' && inferred.opt === '2' &&
+        inferred.start === '20:15' && inferred.end === '21:45', inferred);
+    const sheetClosed = await page.evaluate(() => {
+      const sheet = document.querySelector('#plan-config-sheet');
+      return !sheet || sheet.hidden;
+    });
+    check('Folha de configuração não abre sozinha no primeiro uso', sheetClosed === true);
+
+    // Ajuste do usuário: só a janela muda; rotinas e dias ficam como inferidos.
+    await page.click('#plan-settings');
     await page.waitForFunction(() => {
       const sheet = document.querySelector('#plan-config-sheet');
       return !!sheet && !sheet.hidden;
@@ -851,15 +880,17 @@ async function scenarioPlan(browser, auth) {
       if (!base || base.options.length < 3) return false;
       return Array.from(base.options).map((option) => option.value);
     }), 12000, 'rotinas no seletor do plano');
-    check('Folha do plano abre sozinha com as rotinas carregadas',
+    check('Folha do plano lista as rotinas do catálogo',
       routineValues.indexOf('1') >= 0 && routineValues.indexOf('2') >= 0, routineValues);
 
-    await page.selectOption('#plan-base-routine', '1');
-    await page.selectOption('#plan-optional-routine', '2');
-    await page.selectOption('#plan-base-weekday', '2');
-    await page.selectOption('#plan-optional-weekday', '6');
+    const prefilled = await page.evaluate(() => ({
+      base: document.querySelector('#plan-base-routine').value,
+      opt: document.querySelector('#plan-optional-routine').value
+    }));
+    check('Folha já vem com a escolha inferida',
+      prefilled.base === '1' && prefilled.opt === '2', prefilled);
+
     await setValue('#plan-start-time', '19:30');
-    await setValue('#plan-end-time', '21:45');
     const formTimes = await page.evaluate(() => ({
       start: document.querySelector('#plan-start-time').value,
       end: document.querySelector('#plan-end-time').value

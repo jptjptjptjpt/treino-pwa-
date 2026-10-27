@@ -186,7 +186,18 @@
       'plan.kind.optional': 'Cardio opcional · meta flexível de 50%',
       'plan.kind.extra': 'Fora do plano',
       'plan.window': 'Janela {start}–{end}',
-      'plan.warmup': 'Aquecimento: 5–10 min de mobilidade e caminhada leve antes de começar.',
+      'plan.warmup.title': 'Aquecimento',
+      'plan.warmup.easy': 'Comece com 5–8 min de esteira em ritmo fácil. Depois:',
+      'plan.warmup.a1': 'Gato-vaca — 8 repetições lentas',
+      'plan.warmup.a2': 'Círculos de quadril — 5 por lado',
+      'plan.warmup.a3': 'Bird dog — 6 por lado',
+      'plan.warmup.b1': 'Rotação externa isométrica na parede — 20 s por lado',
+      'plan.warmup.b2': 'Prone Y-T-W — 5 repetições de cada letra',
+      'plan.warmup.b3': 'Mobilidade torácica / gato-vaca — 6 repetições',
+      'plan.warmup.c1': 'Agachamento com peso corporal — 10 repetições',
+      'plan.warmup.c2': 'Ponte de glúteos — 10 repetições',
+      'plan.warmup.c3': 'Elevação de joelho no degrau — 8 por lado',
+      'plan.warmup.note': 'Movimentos leves e controlados para preparar o corpo. Pare se sentir dor ou desconforto.',
       'plan.cardio': 'Cardio alvo: até {min} min em ritmo confortável.',
       'plan.preTitle': 'Como você está hoje?',
       'plan.sleep': 'Sono',
@@ -419,7 +430,18 @@
       'plan.kind.optional': 'Optional cardio · flexible 50% target',
       'plan.kind.extra': 'Off plan',
       'plan.window': 'Window {start}–{end}',
-      'plan.warmup': 'Warm-up: 5–10 min of mobility and easy walking before you start.',
+      'plan.warmup.title': 'Warm-up',
+      'plan.warmup.easy': 'Start with 5–8 min of easy treadmill. Then:',
+      'plan.warmup.a1': 'Cat-cow — 8 slow reps',
+      'plan.warmup.a2': 'Hip circles — 5 per side',
+      'plan.warmup.a3': 'Bird dog — 6 per side',
+      'plan.warmup.b1': 'Wall isometric external rotation — 20 s per side',
+      'plan.warmup.b2': 'Prone Y-T-W — 5 reps of each letter',
+      'plan.warmup.b3': 'Thoracic mobility / cat-cow — 6 reps',
+      'plan.warmup.c1': 'Bodyweight squat — 10 reps',
+      'plan.warmup.c2': 'Glute bridge — 10 reps',
+      'plan.warmup.c3': 'Step-up knee raise — 8 per side',
+      'plan.warmup.note': 'Light, controlled movements to prepare the body. Stop if you feel pain or discomfort.',
       'plan.cardio': 'Cardio target: up to {min} min at a comfortable pace; keep breathing easy enough to talk.',
       'plan.preTitle': 'How are you today?',
       'plan.sleep': 'Sleep',
@@ -652,7 +674,18 @@
       'plan.kind.optional': 'Cardio opcional · meta flexible del 50%',
       'plan.kind.extra': 'Fuera del plan',
       'plan.window': 'Ventana {start}–{end}',
-      'plan.warmup': 'Calentamiento: 5–10 min de movilidad y caminata suave antes de empezar.',
+      'plan.warmup.title': 'Calentamiento',
+      'plan.warmup.easy': 'Empieza con 5–8 min de cinta a ritmo fácil. Luego:',
+      'plan.warmup.a1': 'Gato-vaca — 8 repeticiones lentas',
+      'plan.warmup.a2': 'Círculos de cadera — 5 por lado',
+      'plan.warmup.a3': 'Bird dog — 6 por lado',
+      'plan.warmup.b1': 'Rotación externa isométrica en la pared — 20 s por lado',
+      'plan.warmup.b2': 'Prone Y-T-W — 5 repeticiones de cada letra',
+      'plan.warmup.b3': 'Movilidad torácica / gato-vaca — 6 repeticiones',
+      'plan.warmup.c1': 'Sentadilla con peso corporal — 10 repeticiones',
+      'plan.warmup.c2': 'Puente de glúteos — 10 repeticiones',
+      'plan.warmup.c3': 'Elevación de rodilla en el escalón — 8 por lado',
+      'plan.warmup.note': 'Movimientos suaves y controlados para preparar el cuerpo. Detente si sientes dolor o molestia.',
       'plan.cardio': 'Cardio objetivo: hasta {min} min a ritmo cómodo.',
       'plan.preTitle': '¿Cómo estás hoy?',
       'plan.sleep': 'Sueño',
@@ -1262,6 +1295,7 @@
   var planOwner = null;
   var planLoadedOwner = null;
   var planLoading = null; // { owner, promise }
+  var planInference = null; // promise do auto-default em andamento
   var planSheetDismissed = false;
   var planSheetAutoOpened = false;
   var planPre = { sleep: '', energy: '' };
@@ -1308,8 +1342,12 @@
       planOwner = owner;
       planLoadedOwner = owner;
       renderPlanDashboard();
-      maybeOpenPlanConfig();
-      return plan;
+      // Só depois de tentar o auto-default: se ele resolver o plano, a folha
+      // de configuração não precisa abrir.
+      return applyInferredPlanDefaults().then(function (outcome) {
+        if (outcome !== 'applied' && outcome !== 'failed') maybeOpenPlanConfig();
+        return plan;
+      });
     }).catch(function (err) {
       if (planLoading && planLoading.owner === owner) planLoading = null;
       console.warn('Não foi possível carregar o plano.', err);
@@ -1329,6 +1367,67 @@
     return TreinoDB.putPlan(owner, planState).catch(function (err) {
       showStorageError(err);
       throw err;
+    });
+  }
+
+  // Catálogo efetivo: o que veio da API nesta sessão ou, sem rede, o que já
+  // foi visto neste aparelho.
+  function routinePool() {
+    return (routinesCache.length ? routinesCache : loadRoutineCatalog()).slice();
+  }
+
+  // Onboarding sem prompt obrigatório: quando o aparelho já conhece o
+  // catálogo, o plano nasce apontando para a rotina base e o cardio opcional
+  // mais prováveis. Só mexe num plano cru; escolha do usuário (mesmo a que
+  // falhou ao salvar) nunca é sobrescrita.
+  //
+  // Resolve 'applied' | 'skipped' | 'empty' | 'failed'.
+  function applyInferredPlanDefaults() {
+    var api = planApi();
+    if (!api || !auth || !planReady() || !planState) return Promise.resolve('skipped');
+    if (planState.configured) return Promise.resolve('skipped');
+    var config = planState.config || {};
+    if (config.baseRoutineId != null || config.optionalRoutineId != null) return Promise.resolve('skipped');
+    if (planInference) return planInference;
+
+    var pool = routinePool();
+    if (!pool.length || typeof api.inferConfig !== 'function') return Promise.resolve('empty');
+    var inferred = api.inferConfig(pool);
+    if (!inferred) return Promise.resolve('empty');
+
+    var owner = planOwner || ownerKey();
+    var plan = planState;
+    plan.config = inferred;
+    plan.configured = true;
+
+    var promise = savePlan().then(function () {
+      if (planInference === promise) planInference = null;
+      // Trocou de conta no meio do caminho: o registro foi para o dono certo,
+      // mas a tela agora é de outro plano.
+      if (planOwner !== owner || planState !== plan) return 'skipped';
+      renderPlanDashboard();
+      closePlanConfig(false);
+      return 'applied';
+    }).catch(function () {
+      if (planInference === promise) planInference = null;
+      if (planOwner === owner && planState === plan) {
+        plan.configured = false;
+        renderPlanDashboard();
+        toast(t('plan.saveError'));
+      }
+      return 'failed';
+    });
+    planInference = promise;
+    return promise;
+  }
+
+  // Chamado nos dois caminhos de carga (plano e catálogo): o que chegar por
+  // último tenta o auto-default; se nem isso nem a inferência resolverem,
+  // aí sim a folha pode abrir.
+  function syncPlanDefaults() {
+    return applyInferredPlanDefaults().then(function (outcome) {
+      if (outcome !== 'applied' && outcome !== 'failed') maybeOpenPlanConfig();
+      return outcome;
     });
   }
 
@@ -1453,9 +1552,26 @@
 
     var meta = el('ul', 'plan-meta');
     meta.appendChild(el('li', null, t('plan.window', { start: plan.config.startTime, end: plan.config.endTime })));
-    meta.appendChild(el('li', null, t('plan.warmup')));
     meta.appendChild(el('li', null, t('plan.cardio', { min: api.cardioTarget(plan, next.kind) })));
     nextBox.appendChild(meta);
+
+    // Aquecimento rotativo: cada sessão base concluída gira a variante, para
+    // o mesmo bloco não virar rotina fixa. O lead de esteira é sempre igual.
+    var baseDone = (Array.isArray(plan.completions) ? plan.completions : []).filter(function (item) {
+      return !!item && item.kind === 'base';
+    }).length;
+    var variant = ['a', 'b', 'c'][baseDone % 3];
+    var warm = el('div', 'plan-warmup');
+    warm.dataset.variant = variant;
+    warm.appendChild(el('span', 'plan-label', t('plan.warmup.title')));
+    warm.appendChild(el('p', 'plan-warmup-easy', t('plan.warmup.easy')));
+    var warmList = el('ul', 'plan-warmup-list');
+    warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '1')));
+    warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '2')));
+    warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '3')));
+    warm.appendChild(warmList);
+    warm.appendChild(el('p', 'plan-hint', t('plan.warmup.note')));
+    nextBox.appendChild(warm);
 
     var preBox = el('div', 'plan-pre');
     preBox.appendChild(el('span', 'plan-label', t('plan.preTitle')));
@@ -1683,6 +1799,12 @@
     if (!planReady() || !planState || planState.configured) return;
     if (planSheetDismissed || planSheetAutoOpened) return;
     if (document.body.dataset.screen !== 'screen-routines') return;
+    // Sem catálogo não há o que escolher: esperar loadRoutines chamar
+    // syncPlanDefaults de novo. E se a inferência ainda acha uma base, o
+    // plano se resolve sozinho — não vale interromper o usuário.
+    var pool = routinePool();
+    if (!pool.length) return;
+    if (typeof planApi().inferConfig === 'function' && planApi().inferConfig(pool)) return;
     var sheet = $('#plan-config-sheet');
     if (!sheet || !sheet.hidden) return;
     planSheetAutoOpened = true;
@@ -2062,6 +2184,7 @@
     planOwner = null;
     planLoadedOwner = null;
     planLoading = null;
+    planInference = null;
     planSheetDismissed = false;
     planSheetAutoOpened = false;
     planPre = { sleep: '', energy: '' };
@@ -2155,6 +2278,7 @@
       saveRoutineCatalog(routinesCache);
       fillRoutineOptions();
       renderRoutines();
+      syncPlanDefaults();
     } catch (err) {
       if (err instanceof AuthError) {
         handleError(err);
@@ -2165,6 +2289,7 @@
         routinesCache = cached;
         fillRoutineOptions();
         renderRoutines();
+        syncPlanDefaults();
         return;
       }
       list.innerHTML = '';
