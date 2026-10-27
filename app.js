@@ -213,6 +213,7 @@
       'plan.clearCheckins': 'Limpar check-ins de bem-estar',
       'plan.clearCheckinsConfirm': 'Apagar sono, energia, esforço e humor de todos os treinos? As conclusões dos treinos são mantidas.',
       'plan.clearCheckinsDone': 'Check-ins apagados. Conclusões mantidas.',
+      'plan.saveError': 'Não consegui salvar o plano neste aparelho. Feche outras abas ou janelas do Treino e tente de novo.',
       'plan.configTitle': 'Configurar seu plano',
       'plan.configIntro': 'Escolha a rotina base, o cardio opcional e os dias da semana. Você pode mudar isso depois.',
       'plan.baseRoutine': 'Rotina base',
@@ -445,6 +446,7 @@
       'plan.clearCheckins': 'Clear wellness check-ins',
       'plan.clearCheckinsConfirm': 'Erase sleep, energy, effort and mood from all workouts? Workout completions are kept.',
       'plan.clearCheckinsDone': 'Check-ins cleared. Completions kept.',
+      'plan.saveError': 'I could not save the plan on this device. Close other Workout tabs or windows and try again.',
       'plan.configTitle': 'Configure your plan',
       'plan.configIntro': 'Pick the base routine, the optional cardio and the weekdays. You can change this later.',
       'plan.baseRoutine': 'Base routine',
@@ -677,6 +679,7 @@
       'plan.clearCheckins': 'Borrar check-ins de bienestar',
       'plan.clearCheckinsConfirm': '¿Borrar sueño, energía, esfuerzo y humor de todos los entrenamientos? Las conclusiones se mantienen.',
       'plan.clearCheckinsDone': 'Check-ins borrados. Conclusiones mantenidas.',
+      'plan.saveError': 'No pude guardar el plan en este dispositivo. Cierra otras pestañas o ventanas de Entrenamiento e inténtalo de nuevo.',
       'plan.configTitle': 'Configurar tu plan',
       'plan.configIntro': 'Elige la rutina base, el cardio opcional y los días de la semana. Puedes cambiarlo después.',
       'plan.baseRoutine': 'Rutina base',
@@ -1319,10 +1322,13 @@
 
   function savePlan() {
     if (!planApi() || !planState) return Promise.resolve();
-    if (!storageOk || !auth || !window.TreinoDB) return Promise.resolve();
+    if (!storageOk || !auth || !window.TreinoDB) {
+      return Promise.reject(new Error(t('plan.saveError')));
+    }
     var owner = planOwner || ownerKey();
     return TreinoDB.putPlan(owner, planState).catch(function (err) {
       showStorageError(err);
+      throw err;
     });
   }
 
@@ -1728,7 +1734,13 @@
     var error = $('#plan-config-error');
     if (error) error.hidden = true;
 
-    await savePlan();
+    try {
+      await savePlan();
+    } catch (err) {
+      plan.configured = false;
+      planConfigError(t('plan.saveError'));
+      return;
+    }
     closePlanConfig(false);
     renderPlanDashboard();
     toast(t('plan.configSaved'));
@@ -1811,23 +1823,33 @@
     if (clear) clear.hidden = !hasPlanCheckins(plan);
   }
 
-  function saveSummaryCheckin(field, value) {
+  async function saveSummaryCheckin(field, value) {
     var api = planApi();
     if (!api || !lastPlanCompletionId || !planReady()) return;
     var values = {};
     values[field] = value || null;
     api.updateCheckin(planState, lastPlanCompletionId, values);
-    savePlan();
+    try {
+      await savePlan();
+    } catch (err) {
+      toast(t('plan.saveError'));
+      return;
+    }
     renderSummaryPlan(lastPlanCompletionId);
   }
 
-  function clearPlanCheckins() {
+  async function clearPlanCheckins() {
     var api = planApi();
     if (!api || !planReady()) return;
     if (!confirm(t('plan.clearCheckinsConfirm'))) return;
     api.clearCheckins(planState);
     planPre = { sleep: '', energy: '' };
-    savePlan();
+    try {
+      await savePlan();
+    } catch (err) {
+      toast(t('plan.saveError'));
+      return;
+    }
     renderPlanDashboard();
     renderSummaryPlan(lastPlanCompletionId);
     toast(t('plan.clearCheckinsDone'));

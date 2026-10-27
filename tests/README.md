@@ -46,7 +46,7 @@ execução completa leva cerca de 1 min.
 |---|---|
 | `lib.js` | infraestrutura: servidor estático, descoberta e subida do Chromium, cliente CDP mínimo, relógio fixo, criação/fechamento de aba, `evaluate`/`waitFor` e o contador de verificações |
 | `mock.js` | mock da API: rotinas, sequências computadas, traduções, logs e endpoints de controle (`/__log`, `/__reset`, `/__fail`) |
-| `run.js` | os cenários (`c0Login` … `c34PlanoLayoutI18n`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
+| `run.js` | os cenários (`c0Login` … `c36PlanoFalhaAoSalvar`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
 
 ### Mock da API
 
@@ -140,6 +140,7 @@ uma aba relacionada sem limpar o armazenamento compartilhado.
 | `C33` | conclusão adiantada consome a data planejada e a próxima base conta da data real + 7; dashboard e folha de configuração abrem offline após reload, com salvamento local refletido no painel |
 | `C34` | painel do plano a 360 px (dashboard e folha sem overflow) e renderização em inglês e espanhol, incluindo a sessão opcional de cardio |
 | `C35` | agenda "Próximos 7 dias" acima da lista de 4 semanas: sete dias locais consecutivos, base de 27/10 e opcional de sábado com rotina e horário, dias livres como "Recuperação / sem treino", traduções pt-BR/en/es, semântica de lista e ausência de overflow a 360 px |
+| `C36` | falha ao gravar o plano (`putPlan` rejeitando): folha segue aberta com o erro de gravação, foco na rotina base, sem toast de sucesso e sem nada no IndexedDB; reload volta ao primeiro uso; com o `putPlan` original restaurado, novo salvamento fecha a folha, mostra o toast, persiste sob o dono da conta e configura o painel, sobrevivendo ao reload |
 
 ## WebKit e iPhone
 

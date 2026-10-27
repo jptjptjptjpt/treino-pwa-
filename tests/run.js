@@ -2875,6 +2875,91 @@ async function c35AgendaDiaria() {
   }
 }
 
+/* O plano só vale depois que o IndexedDB confirma a gravação. Se putPlan
+ * rejeitar (quota, outra aba presa no upgrade, etc.), a folha fica aberta com
+ * o erro, sem toast de sucesso e sem nada persistido: reabrir o app volta ao
+ * primeiro uso e um novo salvamento, com o putPlan bom, configura de verdade. */
+async function c36PlanoFalhaAoSalvar() {
+  console.log('\n== C36 — falha ao gravar o plano mantém a folha aberta ==');
+  const SAVE_ERROR = 'Não consegui salvar o plano neste aparelho. ' +
+    'Feche outras abas ou janelas do Treino e tente de novo.';
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23', user: 'plano-c36' });
+  try {
+    await waitFor(s.cdp, "!document.querySelector('#plan-config-sheet').hidden", 20000);
+
+    await evaluate(s.cdp, `(() => {
+      window.__c36RealPutPlan = window.TreinoDB.putPlan;
+      function stub() { return Promise.reject(new Error('falha simulada de gravação')); }
+      stub.__c36Stub = true;
+      window.TreinoDB.putPlan = stub;
+      return 1;
+    })()`);
+
+    await setPlanConfig(s, { base: '1', opt: '' });
+    await until(async () => (await planConfigSheet(s)).error !== null, 10000, 'erro de gravação na folha');
+
+    const failed = await planConfigSheet(s);
+    checkEq('C36 folha continua aberta após falha ao gravar', failed.hidden, false);
+    checkEq('C36 folha mostra o erro de gravação', failed.error, SAVE_ERROR);
+    checkEq('C36 foco volta para a rotina base', failed.focused, 'plan-base-routine');
+
+    const toastNow = await evaluate(s.cdp, `(() => {
+      const node = document.querySelector('#toast');
+      return { hidden: node.hidden, text: node.textContent.trim() };
+    })()`);
+    check('C36 falha não mostra toast de plano salvo',
+      toastNow.hidden === true || toastNow.text !== 'Plano salvo', toastNow);
+
+    checkEq('C36 falha não grava plano no IndexedDB', (await planRecord(s)).record, null);
+
+    await reload(s, "!document.querySelector('#plan-config-sheet').hidden");
+    const afterReload = await planDashboard(s);
+    checkIncludes('C36 reload volta ao primeiro uso', afterReload.setup, 'Escolha a rotina base');
+    checkEq('C36 reload não mostra iniciar rotina', afterReload.startVisible, false);
+    checkEq('C36 reload não encontra plano gravado', (await planRecord(s)).record, null);
+
+    const restored = await evaluate(s.cdp, `(() => {
+      const current = window.TreinoDB.putPlan;
+      if (current.__c36Stub) window.TreinoDB.putPlan = window.__c36RealPutPlan || current;
+      return !window.TreinoDB.putPlan.__c36Stub;
+    })()`);
+    checkEq('C36 putPlan original restaurado', restored, true);
+
+    await setPlanConfig(s, { base: '1', opt: '' });
+    await until(async () => (await planConfigSheet(s)).hidden === true, 10000, 'folha fecha no salvamento');
+    const toastSaved = await evaluate(s.cdp, `(() => {
+      const node = document.querySelector('#toast');
+      return { hidden: node.hidden, text: node.textContent.trim() };
+    })()`);
+    check('C36 novo salvamento mostra toast de plano salvo',
+      toastSaved.hidden === false && toastSaved.text === 'Plano salvo', toastSaved);
+
+    await until(async () => {
+      const cur = await planRecord(s);
+      return !!(cur.record && cur.record.configured === true);
+    }, 12000, 'plano configurado persistido');
+    const saved = await planRecord(s);
+    checkEq('C36 retry grava sob o dono da conta', saved.owner,
+      API_BASE.replace(/\/+$/, '') + '::plano-c36');
+    check('C36 retry grava a configuração do plano',
+      saved.record.configured === true && String(saved.record.config.baseRoutineId) === '1', saved.record);
+
+    let d = await planDashboard(s);
+    check('C36 retry configura o painel',
+      d.startVisible === true && d.start === 'Iniciar rotina' &&
+      d.nextDate === planDateLabel('2026-10-27') && d.settingsHidden === false, d);
+
+    await reload(s, "!!document.querySelector('#plan-start')");
+    d = await planDashboard(s);
+    check('C36 plano salvo sobrevive ao reload',
+      d.nextDate === planDateLabel('2026-10-27') && d.settingsHidden === false, d);
+    checkEq('C36 folha não reabre com o plano salvo', (await planConfigSheet(s)).hidden, true);
+  } finally {
+    await close(s);
+  }
+}
+
 async function c14CacheIsolation() {
   console.log('\n== C14 — ativação do SW isola caches do app ==');
   const source = fs.readFileSync(path.join(WEBAPP, 'sw.js'), 'utf8');
@@ -2973,6 +3058,7 @@ async function main() {
     await c33PlanoAdiantadoOffline();
     await c34PlanoLayoutI18n();
     await c35AgendaDiaria();
+    await c36PlanoFalhaAoSalvar();
   } finally {
     if (chrome) {
       try { chrome.kill('SIGKILL'); } catch (err) { /* noop */ }
