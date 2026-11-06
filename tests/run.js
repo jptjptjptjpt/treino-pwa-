@@ -143,7 +143,7 @@ async function openSession(opts) {
   const session = await newSession({
     cdpPort: CDP_PORT,
     appPort: APP_PORT,
-    apiBase: API_BASE,
+    apiBase: o.apiBase || API_BASE,
     isoDate: o.date || '2026-10-23',
     auth: o.auth === false ? null : authFor(o.user),
     lang: o.lang || null,
@@ -837,6 +837,26 @@ async function c0Login() {
     const routineGets = list.filter((e) => e.method === 'GET' && plainPath(e) === '/api/v2/routine/' &&
       e.path.indexOf('is_template=false') >= 0);
     check('C0 filtro de templates na API', routineGets.length > 0);
+  } finally {
+    await close(s);
+  }
+}
+
+async function c0ApiAllowlist() {
+  console.log('\n== C0b — allowlist de ?api= ==');
+  await resetMock();
+  const s = await openSession({ auth: false, apiBase: 'https://evil.tld' });
+  try {
+    await evaluate(s.cdp, "document.querySelector('#login-user').value = 'teste'; document.querySelector('#login-pass').value = 'segredo'; 1");
+    await click(s, '#login-submit');
+    await until(async () => {
+      const st = await read(s);
+      return st.login.errorHidden === false && !!st.login.error;
+    }, 12000, 'erro de login com origem rejeitada');
+    const r = await read(s);
+    checkIncludes('C0b ?api= externo ignorado (fallback same-origin)', r.login.error, 'erro 404');
+    checkEq('C0b continua na tela de login', r.screen, 'screen-login');
+    checkEq('C0b nenhum POST no mock da API', isPost(await entries(), '/allauth/app/v1/auth/login').length, 0);
   } finally {
     await close(s);
   }
@@ -3140,6 +3160,7 @@ async function main() {
     console.log('App: ' + APP_URL + '  API mock: ' + API_BASE);
 
     await c0Login();
+    await c0ApiAllowlist();
     await c1ForcaIteracao1();
     await c2ForcaIteracao2();
     await c3Cardio();

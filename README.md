@@ -78,11 +78,16 @@ the browser, and it behaves like a native app.
 By default the app calls the API on its own origin:
 
 ```js
-var API_BASE = (qs.get('api') || location.origin).replace(/\/+$/, '');
+var TRUSTED_API_ORIGINS = ['https://fit.jptails.com'];
+var API_BASE = apiBaseFromParam(qs.get('api')).replace(/\/+$/, '');
 ```
 
-`?api=https://wger.example.com` overrides it. That cross-origin mode requires
-CORS on the wger side; same-origin deployment avoids the issue entirely.
+`?api=` overrides the origin only when the value parses as a URL and its origin
+is an `https:` entry in `TRUSTED_API_ORIGINS` (loopback `localhost`/`127.0.0.1`
+is also accepted for development and tests). Anything else is ignored and the
+app falls back to its own origin, so a crafted link cannot point the login at
+an attacker-controlled server. That cross-origin mode requires CORS on the
+wger side; same-origin deployment avoids the issue entirely.
 
 ## Self-hosting
 

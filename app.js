@@ -5,7 +5,25 @@
   'use strict';
 
   var qs = new URLSearchParams(location.search);
-  var API_BASE = (qs.get('api') || location.origin).replace(/\/+$/, '');
+
+  /* O login envia credenciais para a origem da API: ?api= só vale para
+   * origens https conhecidas (mais loopback, usado no desenvolvimento e nos
+   * testes). Qualquer outro valor é ignorado. */
+  var TRUSTED_API_ORIGINS = ['https://fit.jptails.com'];
+
+  function apiBaseFromParam(value) {
+    if (!value) return location.origin;
+    var url;
+    try { url = new URL(value); } catch (e) { return location.origin; }
+    var loopback = url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
+    var trusted = url.protocol === 'https:' && TRUSTED_API_ORIGINS.indexOf(url.origin) >= 0;
+    if (trusted || (loopback && (url.protocol === 'http:' || url.protocol === 'https:'))) {
+      return url.origin;
+    }
+    return location.origin;
+  }
+
+  var API_BASE = apiBaseFromParam(qs.get('api')).replace(/\/+$/, '');
   var LS_AUTH = 'treino.auth.v1';
   var LS_REST = 'treino.rest.v1';
   var LS_WORKOUT = 'treino.workout.'; // só para migrar rascunhos legados
