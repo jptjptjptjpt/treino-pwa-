@@ -101,8 +101,10 @@ Endereço: **https://SEU-DOMINIO/treino/**
 
 - **Antes do treino**: o plano sugere 5–8 minutos de esteira leve e alterna
   três grupos de mobilidade/ativação — quadril e core, ombros e postura, ou
-  ativação global — para o aquecimento não ficar repetitivo. Use as primeiras
-  séries com carga mais leve.
+  ativação global — para o aquecimento não ficar repetitivo. Em dias de sono
+  ruim ou cansaço (check-in do painel), o bloco troca por uma variante leve,
+  só de mobilidade suave, e avisa o motivo. Use as primeiras séries com carga
+  mais leve.
 - **Comida**: uma refeição leve 1–2 horas antes costuma ajudar; beba água durante
   o treino e, depois, faça uma refeição normal com proteína e carboidrato. O app
   não conta calorias nem prescreve dieta — são orientações gerais.

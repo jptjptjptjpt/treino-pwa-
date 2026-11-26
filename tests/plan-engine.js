@@ -69,7 +69,7 @@ check('exposes the plan engine API on window.TreinoPlan', function () {
   assert.ok(P, 'window.TreinoPlan is missing');
   ['defaults', 'create', 'normalize', 'addDays', 'diffDays', 'nextWeekday', 'occurrence',
     'upcoming', 'routineKind', 'complete', 'updateCheckin', 'clearCheckins',
-    'cardioTarget', 'adaptation', 'inferConfig'].forEach(function (name) {
+    'warmupVariant', 'cardioTarget', 'adaptation', 'inferConfig'].forEach(function (name) {
     assert.strictEqual(typeof P[name], 'function', name + ' should be a function');
   });
 });
@@ -574,6 +574,57 @@ check('cardio targets are capped at 20 and 30', function () {
   }
   assert.strictEqual(value.completions.length, 24);
   assert.strictEqual(targetDay(value), '20/30');
+});
+
+check('warmupVariant rotates a → b → c as base sessions are completed', function () {
+  const value = plan();
+  assert.strictEqual(P.warmupVariant(value), 'a', 'no check-in and no base session');
+  complete(value, 'w1', '2026-10-27', BASE);
+  assert.strictEqual(P.warmupVariant(value, null), 'b');
+  complete(value, 'w2', '2026-11-03', BASE);
+  assert.strictEqual(P.warmupVariant(value, undefined), 'c');
+  complete(value, 'w3', '2026-11-10', BASE);
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'good', energy: 'good' }), 'a');
+});
+
+check('warmupVariant keeps the rotation with a good check-in', function () {
+  const value = plan();
+  complete(value, 'w1', '2026-10-27', BASE);
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'good', energy: 'good' }), 'b');
+  complete(value, 'w2', '2026-11-03', BASE);
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'good', energy: 'fresh' }), 'c');
+});
+
+check('warmupVariant ignores optional and extra sessions in the rotation', function () {
+  const value = plan();
+  complete(value, 'o1', '2026-10-31', OPTIONAL);
+  complete(value, 'e1', '2026-10-26', 99);
+  assert.strictEqual(P.warmupVariant(value, null), 'a');
+  complete(value, 'w1', '2026-11-03', BASE);
+  assert.strictEqual(P.warmupVariant(value, null), 'b');
+});
+
+check('warmupVariant picks the light variant after poor sleep', function () {
+  const value = plan();
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'poor', energy: 'good' }), 'd');
+  complete(value, 'w1', '2026-10-27', BASE);
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'poor', energy: 'fresh' }), 'd',
+    'poor sleep must beat the rotation after a completed base');
+});
+
+check('warmupVariant picks the light variant when energy is tired', function () {
+  const value = plan();
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'good', energy: 'tired' }), 'd');
+  assert.strictEqual(P.warmupVariant(value, { sleep: null, energy: 'tired' }), 'd');
+});
+
+check('warmupVariant keeps the rotation with energy okay or an empty check-in', function () {
+  const value = plan();
+  complete(value, 'w1', '2026-10-27', BASE);
+  assert.strictEqual(P.warmupVariant(value, { sleep: 'good', energy: 'okay' }), 'b');
+  assert.strictEqual(P.warmupVariant(value, { sleep: '', energy: '' }), 'b');
+  assert.strictEqual(P.warmupVariant(value, {}), 'b');
+  assert.strictEqual(P.warmupVariant(value, null), 'b');
 });
 
 check('clearCheckins keeps every completion and returns the plan', function () {

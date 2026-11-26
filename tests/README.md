@@ -46,7 +46,7 @@ execução completa leva cerca de 1 min.
 |---|---|
 | `lib.js` | infraestrutura: servidor estático, descoberta e subida do Chromium, cliente CDP mínimo, relógio fixo, criação/fechamento de aba, `evaluate`/`waitFor` e o contador de verificações |
 | `mock.js` | mock da API: rotinas, sequências computadas, traduções, logs e endpoints de controle (`/__log`, `/__reset`, `/__fail`) |
-| `run.js` | os cenários (`c0Login` … `c36PlanoFalhaAoSalvar`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
+| `run.js` | os cenários (`c0Login` … `c37AquecimentoAdaptativo`), os helpers de interação e o `main()` que sobe tudo, roda na ordem e decide o código de saída |
 
 ### Mock da API
 
@@ -102,8 +102,11 @@ Consequências para escrever cenários:
 - `C34`/`C35` contam com os padrões inferidos (terça/sábado, 20:15–21:45); quem
   precisa de outro dia abre a folha e salva.
 - O aquecimento do dashboard gira por `baseDone % 3`: variante A sem conclusão
-  base, B depois da primeira, C depois da segunda. Os três começam com 5–8 min
-  de esteira fácil (`.plan-warmup-easy`) e trazem três itens em
+  base, B depois da primeira, C depois da segunda. Com sono ruim ou energia
+  "cansado" no check-in (`#plan-pre-sleep`/`#plan-pre-energy`) o bloco troca
+  para a variante leve `d` e mostra o motivo em `.plan-warmup-why`; as demais
+  respostas mantêm a rotação. Todas as variantes começam com 5–8 min de
+  esteira fácil (`.plan-warmup-easy`) e trazem três itens em
   `.plan-warmup-list`.
 - `C36` simula falha de gravação com uma flag de `localStorage`
   (`treino.test.failPlanSave`) que um script de `Page.addScriptToEvaluateOnNewDocument`
@@ -168,6 +171,7 @@ uma aba relacionada sem limpar o armazenamento compartilhado.
 | `C34` | painel do plano a 360 px (dashboard e folha sem overflow) e renderização em inglês e espanhol, incluindo a sessão opcional de cardio e o título do aquecimento traduzido |
 | `C35` | agenda "Próximos 7 dias" acima da lista de 4 semanas: auto-configuração entrega os dias que a agenda espera, sete dias locais consecutivos, base de 27/10 e opcional de sábado com rotina e horário, dias livres como "Recuperação / sem treino", traduções pt-BR/en/es, semântica de lista e ausência de overflow a 360 px |
 | `C36` | falha ao gravar o plano (`putPlan` rejeitando, inclusive no auto-default): o painel volta ao primeiro uso com o aviso de armazenamento e o toast de erro, sem abrir a folha, sem "Plano salvo" e sem nada no IndexedDB; desligada a falha, o reload auto-configura de novo; no salvamento manual a folha fica aberta com o erro de gravação e o foco na rotina base, e com o `putPlan` original restaurado o retry fecha a folha, mostra o toast, persiste sob o dono da conta e configura o painel, sobrevivendo ao reload |
+| `C37` | aquecimento adaptativo: sem check-in começa em A; "Dormi mal" troca o bloco para a variante leve `d` (três itens novos e o motivo em `.plan-warmup-why`) mantendo o lead de esteira e a nota, e os selects preservam as respostas após o re-render; "disposto" volta à variante A sem reload, "Cansado" volta à leve e energia "okay" mantém a rotação; o check-in do painel não grava conclusões no plano |
 
 ## WebKit e iPhone
 

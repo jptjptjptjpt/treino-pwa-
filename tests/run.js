@@ -646,6 +646,7 @@ async function planDashboard(session) {
         variant: warmNode.getAttribute('data-variant'),
         title: warmText('.plan-label'),
         easy: warmText('.plan-warmup-easy'),
+        why: warmText('.plan-warmup-why'),
         items: Array.from(warmNode.querySelectorAll('.plan-warmup-list li')).map((li) => li.textContent.replace(/\\s+/g, ' ').trim()),
         note: warmText('.plan-hint')
       } : null,
@@ -3097,6 +3098,61 @@ async function c36PlanoFalhaAoSalvar() {
   }
 }
 
+async function c37AquecimentoAdaptativo() {
+  console.log('\n== C37 — aquecimento adaptativo pelo check-in de sono e energia ==');
+  await resetMock();
+  const s = await openSession({ date: '2026-10-23', user: 'plano-c37' });
+  try {
+    await waitFor(s.cdp, "!!document.querySelector('#plan-start')", 20000);
+
+    let d = await planDashboard(s);
+    check('C37 sem check-in o aquecimento começa na variante A',
+      !!d.warmup && d.warmup.variant === 'a' &&
+      d.warmup.items[0] === 'Gato-vaca — 8 repetições lentas' &&
+      d.warmup.why === null, d.warmup);
+
+    await setPlanPre(s, 'poor', '');
+    d = await planDashboard(s);
+    check('C37 dormi mal troca o aquecimento para a variante leve',
+      !!d.warmup && d.warmup.variant === 'd' && d.warmup.items.length === 3 &&
+      d.warmup.items[0] === 'Caminhada bem leve, respirando fundo — 2 min' &&
+      d.warmup.items[1] === 'Gato-vaca bem lento — 5 repetições' &&
+      d.warmup.items[2] === 'Alongamento de quadril em pé, apoiado na parede — 20 s por lado', d.warmup);
+    check('C37 variante leve mostra o motivo sem perder o lead e a nota',
+      /check-in de sono e energia/.test(d.warmup.why || '') &&
+      /5–8 min de esteira/.test(d.warmup.easy || '') &&
+      /^Movimentos leves/.test(d.warmup.note || ''), d.warmup);
+    check('C37 selects mantêm as respostas após o re-render',
+      d.preSleep === 'poor' && d.preEnergy === '', { preSleep: d.preSleep, preEnergy: d.preEnergy });
+
+    await setPlanPre(s, 'good', 'good');
+    d = await planDashboard(s);
+    check('C37 dormindo bem e disposto volta à variante A sem reload',
+      !!d.warmup && d.warmup.variant === 'a' &&
+      d.warmup.items[0] === 'Gato-vaca — 8 repetições lentas' &&
+      d.warmup.why === null, d.warmup);
+
+    await setPlanPre(s, 'good', 'tired');
+    d = await planDashboard(s);
+    check('C37 cansado troca para a variante leve',
+      !!d.warmup && d.warmup.variant === 'd' &&
+      d.warmup.items[1] === 'Gato-vaca bem lento — 5 repetições' &&
+      /check-in de sono e energia/.test(d.warmup.why || ''), d.warmup);
+
+    await setPlanPre(s, 'good', 'okay');
+    d = await planDashboard(s);
+    check('C37 energia okay mantém a rotação sem motivo de leve',
+      !!d.warmup && d.warmup.variant === 'a' && d.warmup.why === null &&
+      d.preEnergy === 'okay', d.warmup);
+
+    const rec = await planRecord(s);
+    check('C37 check-in do painel não grava no plano sem treino',
+      !!rec.record && rec.record.completions.length === 0, rec.record && rec.record.completions);
+  } finally {
+    await close(s);
+  }
+}
+
 async function c14CacheIsolation() {
   console.log('\n== C14 — ativação do SW isola caches do app ==');
   const source = fs.readFileSync(path.join(WEBAPP, 'sw.js'), 'utf8');
@@ -3197,6 +3253,7 @@ async function main() {
     await c34PlanoLayoutI18n();
     await c35AgendaDiaria();
     await c36PlanoFalhaAoSalvar();
+    await c37AquecimentoAdaptativo();
   } finally {
     if (chrome) {
       try { chrome.kill('SIGKILL'); } catch (err) { /* noop */ }

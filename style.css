@@ -1206,6 +1206,11 @@ input.set-input:focus { border-color: var(--accent); }
   font-size: 0.82rem;
   overflow-wrap: anywhere;
 }
+.plan-warmup-why {
+  color: var(--muted-2);
+  font-size: 0.76rem;
+  overflow-wrap: anywhere;
+}
 .plan-warmup-list {
   display: grid;
   gap: 4px;

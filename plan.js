@@ -171,6 +171,16 @@
       (!item.pre || (item.pre.sleep !== 'poor' && item.pre.energy !== 'tired'));
   }
 
+  // Sono ruim ou cansaço pedem a variante leve, mesmo que a rotação já
+  // apontasse outra; nos demais dias a sessão base concluída gira A→B→C.
+  function warmupVariant(plan, pre) {
+    if (pre && (pre.sleep === 'poor' || pre.energy === 'tired')) return 'd';
+    var baseDone = (plan && Array.isArray(plan.completions) ? plan.completions : []).filter(function (item) {
+      return !!item && item.kind === 'base';
+    }).length;
+    return ['a', 'b', 'c'][baseDone % 3];
+  }
+
   function cardioTarget(plan, kind) {
     var comfortableCount = plan.completions.filter(comfortable).length;
     if (kind === 'optional') return Math.min(30, 20 + Math.floor(comfortableCount / 2) * 5);
@@ -244,6 +254,7 @@
     complete: complete,
     updateCheckin: updateCheckin,
     clearCheckins: clearCheckins,
+    warmupVariant: warmupVariant,
     cardioTarget: cardioTarget,
     adaptation: adaptation
   };

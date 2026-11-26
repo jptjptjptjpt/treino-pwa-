@@ -56,9 +56,10 @@ the browser, and it behaves like a native app.
   Check-ins are optional and can be cleared without touching workout history in
   wger.
 - **Varied warm-up and wellness guidance** — an easy treadmill start plus a
-  rotation of hip/core, shoulder/posture and whole-body activation exercises,
-  with non-medical reminders about food, sleep and how you feel before and
-  after training. No calorie targets and no medical claims or diagnosis.
+  rotation of hip/core, shoulder/posture and whole-body activation exercises;
+  a poor-sleep or tired check-in swaps it for a gentler mobility block, with
+  non-medical reminders about food, sleep and how you feel before and after
+  training. No calorie targets and no medical claims or diagnosis.
 - **Three languages** — pt-BR, English and Spanish, including exercise names
   from wger translations with pt-BR fallback.
 - **Light theme** and a bottom-sheet UI tuned for phones.

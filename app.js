@@ -215,6 +215,10 @@
       'plan.warmup.c1': 'Agachamento com peso corporal — 10 repetições',
       'plan.warmup.c2': 'Ponte de glúteos — 10 repetições',
       'plan.warmup.c3': 'Elevação de joelho no degrau — 8 por lado',
+      'plan.warmup.d1': 'Caminhada bem leve, respirando fundo — 2 min',
+      'plan.warmup.d2': 'Gato-vaca bem lento — 5 repetições',
+      'plan.warmup.d3': 'Alongamento de quadril em pé, apoiado na parede — 20 s por lado',
+      'plan.warmup.whyLight': 'Hoje o aquecimento está mais leve por causa do seu check-in de sono e energia.',
       'plan.warmup.note': 'Movimentos leves e controlados para preparar o corpo. Pare se sentir dor ou desconforto.',
       'plan.cardio': 'Cardio alvo: até {min} min em ritmo confortável.',
       'plan.preTitle': 'Como você está hoje?',
@@ -459,6 +463,10 @@
       'plan.warmup.c1': 'Bodyweight squat — 10 reps',
       'plan.warmup.c2': 'Glute bridge — 10 reps',
       'plan.warmup.c3': 'Step-up knee raise — 8 per side',
+      'plan.warmup.d1': 'Very easy walk, breathing deeply — 2 min',
+      'plan.warmup.d2': 'Slow cat-cow — 5 reps',
+      'plan.warmup.d3': 'Standing hip stretch, hand on the wall — 20 s per side',
+      'plan.warmup.whyLight': 'Today the warm-up is lighter because of your sleep and energy check-in.',
       'plan.warmup.note': 'Light, controlled movements to prepare the body. Stop if you feel pain or discomfort.',
       'plan.cardio': 'Cardio target: up to {min} min at a comfortable pace; keep breathing easy enough to talk.',
       'plan.preTitle': 'How are you today?',
@@ -703,6 +711,10 @@
       'plan.warmup.c1': 'Sentadilla con peso corporal — 10 repeticiones',
       'plan.warmup.c2': 'Puente de glúteos — 10 repeticiones',
       'plan.warmup.c3': 'Elevación de rodilla en el escalón — 8 por lado',
+      'plan.warmup.d1': 'Caminata muy suave, respirando profundo — 2 min',
+      'plan.warmup.d2': 'Gato-vaca bien lento — 5 repeticiones',
+      'plan.warmup.d3': 'Estiramiento de cadera de pie, apoyado en la pared — 20 s por lado',
+      'plan.warmup.whyLight': 'Hoy el calentamiento es más suave por tu registro de sueño y energía.',
       'plan.warmup.note': 'Movimientos suaves y controlados para preparar el cuerpo. Detente si sientes dolor o molestia.',
       'plan.cardio': 'Cardio objetivo: hasta {min} min a ritmo cómodo.',
       'plan.preTitle': '¿Cómo estás hoy?',
@@ -1502,6 +1514,9 @@
     select.addEventListener('change', function () {
       if (id === 'plan-pre-sleep') planPre.sleep = select.value;
       else planPre.energy = select.value;
+      // O check-in decide a variante do aquecimento: o painel reflete a
+      // resposta na hora e recria os selects já com os valores salvos.
+      renderPlanDashboard();
     });
     field.appendChild(select);
     return field;
@@ -1573,16 +1588,15 @@
     meta.appendChild(el('li', null, t('plan.cardio', { min: api.cardioTarget(plan, next.kind) })));
     nextBox.appendChild(meta);
 
-    // Aquecimento rotativo: cada sessão base concluída gira a variante, para
-    // o mesmo bloco não virar rotina fixa. O lead de esteira é sempre igual.
-    var baseDone = (Array.isArray(plan.completions) ? plan.completions : []).filter(function (item) {
-      return !!item && item.kind === 'base';
-    }).length;
-    var variant = ['a', 'b', 'c'][baseDone % 3];
+    // Aquecimento adaptativo: sono ruim ou cansaço pedem a variante leve (d);
+    // nos outros dias cada sessão base concluída gira A→B→C, para o mesmo
+    // bloco não virar rotina fixa. O lead de esteira é sempre igual.
+    var variant = api.warmupVariant(plan, currentPlanPre());
     var warm = el('div', 'plan-warmup');
     warm.dataset.variant = variant;
     warm.appendChild(el('span', 'plan-label', t('plan.warmup.title')));
     warm.appendChild(el('p', 'plan-warmup-easy', t('plan.warmup.easy')));
+    if (variant === 'd') warm.appendChild(el('p', 'plan-warmup-why', t('plan.warmup.whyLight')));
     var warmList = el('ul', 'plan-warmup-list');
     warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '1')));
     warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '2')));
