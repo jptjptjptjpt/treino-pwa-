@@ -218,7 +218,9 @@
       'plan.warmup.d1': 'Caminhada bem leve, respirando fundo — 2 min',
       'plan.warmup.d2': 'Gato-vaca bem lento — 5 repetições',
       'plan.warmup.d3': 'Alongamento de quadril em pé, apoiado na parede — 20 s por lado',
-      'plan.warmup.whyLight': 'Hoje o aquecimento está mais leve por causa do seu check-in de sono e energia.',
+      'plan.warmup.whyLight.sleep': 'Hoje o aquecimento está mais leve porque você dormiu mal.',
+      'plan.warmup.whyLight.energy': 'Hoje o aquecimento está mais leve porque você está cansado.',
+      'plan.warmup.whyLight.both': 'Hoje o aquecimento está mais leve porque você dormiu mal e está cansado.',
       'plan.warmup.note': 'Movimentos leves e controlados para preparar o corpo. Pare se sentir dor ou desconforto.',
       'plan.cardio': 'Cardio alvo: até {min} min em ritmo confortável.',
       'plan.preTitle': 'Como você está hoje?',
@@ -466,7 +468,9 @@
       'plan.warmup.d1': 'Very easy walk, breathing deeply — 2 min',
       'plan.warmup.d2': 'Slow cat-cow — 5 reps',
       'plan.warmup.d3': 'Standing hip stretch, hand on the wall — 20 s per side',
-      'plan.warmup.whyLight': 'Today the warm-up is lighter because of your sleep and energy check-in.',
+      'plan.warmup.whyLight.sleep': 'Today the warm-up is lighter because you slept badly.',
+      'plan.warmup.whyLight.energy': 'Today the warm-up is lighter because you are tired.',
+      'plan.warmup.whyLight.both': 'Today the warm-up is lighter because you slept badly and are tired.',
       'plan.warmup.note': 'Light, controlled movements to prepare the body. Stop if you feel pain or discomfort.',
       'plan.cardio': 'Cardio target: up to {min} min at a comfortable pace; keep breathing easy enough to talk.',
       'plan.preTitle': 'How are you today?',
@@ -714,7 +718,9 @@
       'plan.warmup.d1': 'Caminata muy suave, respirando profundo — 2 min',
       'plan.warmup.d2': 'Gato-vaca bien lento — 5 repeticiones',
       'plan.warmup.d3': 'Estiramiento de cadera de pie, apoyado en la pared — 20 s por lado',
-      'plan.warmup.whyLight': 'Hoy el calentamiento es más suave por tu registro de sueño y energía.',
+      'plan.warmup.whyLight.sleep': 'Hoy el calentamiento es más suave porque dormiste mal.',
+      'plan.warmup.whyLight.energy': 'Hoy el calentamiento es más suave porque estás cansado.',
+      'plan.warmup.whyLight.both': 'Hoy el calentamiento es más suave porque dormiste mal y estás cansado.',
       'plan.warmup.note': 'Movimientos suaves y controlados para preparar el cuerpo. Detente si sientes dolor o molestia.',
       'plan.cardio': 'Cardio objetivo: hasta {min} min a ritmo cómodo.',
       'plan.preTitle': '¿Cómo estás hoy?',
@@ -1596,7 +1602,13 @@
     warm.dataset.variant = variant;
     warm.appendChild(el('span', 'plan-label', t('plan.warmup.title')));
     warm.appendChild(el('p', 'plan-warmup-easy', t('plan.warmup.easy')));
-    if (variant === 'd') warm.appendChild(el('p', 'plan-warmup-why', t('plan.warmup.whyLight')));
+    if (variant === 'd') {
+      // O motivo nomeia o gatilho real: sono ruim, cansaço ou os dois.
+      var whyKey = 'plan.warmup.whyLight.both';
+      if (planPre.sleep !== 'poor') whyKey = 'plan.warmup.whyLight.energy';
+      else if (planPre.energy !== 'tired') whyKey = 'plan.warmup.whyLight.sleep';
+      warm.appendChild(el('p', 'plan-warmup-why', t(whyKey)));
+    }
     var warmList = el('ul', 'plan-warmup-list');
     warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '1')));
     warmList.appendChild(el('li', null, t('plan.warmup.' + variant + '2')));

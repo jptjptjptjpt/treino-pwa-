@@ -3119,7 +3119,8 @@ async function c37AquecimentoAdaptativo() {
       d.warmup.items[1] === 'Gato-vaca bem lento — 5 repetições' &&
       d.warmup.items[2] === 'Alongamento de quadril em pé, apoiado na parede — 20 s por lado', d.warmup);
     check('C37 variante leve mostra o motivo sem perder o lead e a nota',
-      /check-in de sono e energia/.test(d.warmup.why || '') &&
+      /dormiu mal/.test(d.warmup.why || '') &&
+      !/cansado/.test(d.warmup.why || '') &&
       /5–8 min de esteira/.test(d.warmup.easy || '') &&
       /^Movimentos leves/.test(d.warmup.note || ''), d.warmup);
     check('C37 selects mantêm as respostas após o re-render',
@@ -3137,7 +3138,14 @@ async function c37AquecimentoAdaptativo() {
     check('C37 cansado troca para a variante leve',
       !!d.warmup && d.warmup.variant === 'd' &&
       d.warmup.items[1] === 'Gato-vaca bem lento — 5 repetições' &&
-      /check-in de sono e energia/.test(d.warmup.why || ''), d.warmup);
+      /está cansado/.test(d.warmup.why || '') &&
+      !/dormiu mal/.test(d.warmup.why || ''), d.warmup);
+
+    await setPlanPre(s, 'poor', 'tired');
+    d = await planDashboard(s);
+    check('C37 dormi mal e cansado cita os dois motivos',
+      !!d.warmup && d.warmup.variant === 'd' &&
+      /dormiu mal e está cansado/.test(d.warmup.why || ''), d.warmup);
 
     await setPlanPre(s, 'good', 'okay');
     d = await planDashboard(s);
